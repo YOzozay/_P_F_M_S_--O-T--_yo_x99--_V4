@@ -1,0 +1,52 @@
+import { NAV_ITEMS, type TabId } from './nav'
+import { NavIcon } from './NavIcon'
+
+interface Props {
+  active: TabId
+  onSelect: (tab: TabId) => void
+  email: string
+  onSignOut: () => void
+}
+
+export default function Sidebar({ active, onSelect, email, onSignOut }: Props) {
+  return (
+    <aside className="sidebar" aria-label="เมนูหลัก">
+      <div className="sidebar-brand">
+        <div className="brand-badge" aria-hidden="true">฿</div>
+        <div>
+          <strong>OT &amp; การเงิน</strong>
+          <small className="text-muted">Supabase · RLS</small>
+        </div>
+      </div>
+
+      <nav className="sidebar-nav">
+        {NAV_ITEMS.map((item) => {
+          const isActive = active === item.id
+          return (
+            <button
+              type="button"
+              key={item.id}
+              onClick={() => onSelect(item.id)}
+              className={`sidebar-link ${isActive ? 'nav-link-active' : 'nav-link-inactive'}`}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <NavIcon id={item.id} />
+              <span>{item.label}</span>
+              {item.phase && <small className="nav-phase">{item.phase}</small>}
+            </button>
+          )
+        })}
+      </nav>
+
+      <div className="sidebar-footer">
+        <div className="sidebar-user">
+          <small className="text-muted">บัญชีที่เข้าสู่ระบบ</small>
+          <span title={email}>{email}</span>
+        </div>
+        <button type="button" className="btn-outline full" onClick={onSignOut}>
+          ออกจากระบบ
+        </button>
+      </div>
+    </aside>
+  )
+}

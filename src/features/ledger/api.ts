@@ -1,0 +1,59 @@
+import { supabase } from '../../lib/supabase'
+import { monthRange } from '../../lib/date'
+import type { Category, Kind, Transaction } from '../../lib/types'
+
+function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
+  if (error) throw new Error(error.message)
+  return data as T
+}
+
+/** สมุดส่วนตัว = สมุดแรกที่ผู้ใช้เป็นเจ้าของ (trigger สร้างให้ตอนสมัคร) */
+export async function getPersonalBookId(userId: string): Promise<string> {
+  const rows = unwrap(await supabase.from('books').select('id')
+    .eq('owner_id', userId).order('created_at').limit(1))
+  if (rows.length) return rows[0].id
+  // เผื่อบัญชีที่สมัครก่อนติดตั้ง trigger
+  return unwrap<{ id: string }>(await supabase.from('books').insert({ name: 'ส่วนตัว' }).select('id').single()).id
+}
+
+export async function listCategories(bookId: string): Promise<Category[]> {
+  return unwrap(await supabase.from('categories').select('id,name,kind')
+    .eq('book_id', bookId).order('name'))
+}
+
+export async function addCategory(bookId: string, name: string, kind: Kind): Promise<Category> {
+  return unwrap(await supabase.from('categories')
+    .insert({ book_id: bookId, name, kind }).select('id,name,kind').single())
+}
+
+export async function listTransactions(bookId: string, month: string): Promise<Transaction[]> {
+  const { from, to } = monthRange(month)
+  const all: Transaction[] = []
+  // Data API จำกัดจำนวนแถวต่อครั้ง จึงดึงเป็นหน้าจนกว่าจะหมด
+  for (;;) {
+    const page = unwrap(await supabase.from('transactions')
+      .select('id,kind,category_id,amount,occurred_on,note')
+      .eq('book_id', bookId).gte('occurred_on', from).lt('occurred_on', to)
+      .order('occurred_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(all.length, all.length + 499)) as Transaction[]
+    all.push(...page)
+    if (page.length === 0) return all
+  }
+}
+
+export type TransactionInput = Omit<Transaction, 'id'>
+
+/** มี id = แก้ไข, ไม่มี = เพิ่มใหม่ */
+export async function saveTransaction(bookId: string, input: TransactionInput, id?: string) {
+  const query = id
+    ? supabase.from('transactions').update(input).eq('id', id)
+    : supabase.from('transactions').insert({ ...input, book_id: bookId })
+  // select กลับมา: ถ้า RLS บล็อก update จะได้ 0 แถวโดยไม่มี error
+  unwrap(await query.select('id').single())
+}
+
+export async function deleteTransaction(id: string) {
+  unwrap(await supabase.from('transactions').delete().eq('id', id).select('id').single())
+}
