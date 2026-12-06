@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { todayBangkok } from '../../lib/date'
 import { baht, summarize } from '../../lib/money'
 import type { Category, Kind, Transaction } from '../../lib/types'
+import { MonthPickerField } from '../layout/DateTimeFields'
 import * as api from './api'
 import TransactionForm from './TransactionForm'
 
@@ -69,17 +70,15 @@ export default function Ledger({ user }: { user: User }) {
   return (
     <div className="ledger-page">
       <section className="ledger-top" aria-label="สรุปเดือนนี้">
-        <label className="card month-card">เดือน
-          <input
-            className="input-base"
-            type="month"
+        <div className="card month-card">
+          <MonthPickerField
+            label="เดือน"
             value={month}
-            onChange={(e) => {
-              if (!e.target.value) return
-              setMonth(e.target.value); setRows([]); setEditing(null); setLoading(true)
+            onChange={(next) => {
+              setMonth(next); setRows([]); setEditing(null); setLoading(true)
             }}
           />
-        </label>
+        </div>
 
         <div className="summary">
           <div className="card summary-card">

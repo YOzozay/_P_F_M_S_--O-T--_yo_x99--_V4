@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { parseAmount } from '../../lib/money'
 import { todayBangkok } from '../../lib/date'
 import type { Category, Kind, Transaction } from '../../lib/types'
+import { DatePickerField } from '../layout/DateTimeFields'
 import type { TransactionInput } from './api'
 
 interface Props {
@@ -82,15 +83,7 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
       </label>
 
       <div className="form-row-2">
-        <label>วันที่
-          <input
-            className="input-base"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            required
-          />
-        </label>
+        <DatePickerField label="วันที่" value={date} onChange={setDate} required />
 
         <label>หมวดหมู่
           <span className="row">

@@ -14,3 +14,56 @@ export interface Transaction {
   occurred_on: string // YYYY-MM-DD
   note: string | null
 }
+
+export type OtType = 'workday_ot' | 'holiday_work' | 'holiday_ot'
+export type OtEntryMode = 'hours' | 'time'
+
+export interface OtSettings {
+  user_id: string
+  monthly_salary: number
+  hours_per_day: number
+  divisor_days: number
+  cutoff_day: number
+  workday_ot_rate: number
+  holiday_work_rate: number
+  holiday_ot_rate: number
+  round_minutes: number
+  working_days_per_cycle: number
+  ot_meal_threshold_hours: number
+  meal_normal_per_day: number
+  meal_ot_per_day: number
+  fuel_per_day: number
+  diligence_allowance: number
+  social_security_max_base: number
+  social_security_rate: number
+  student_loan_fixed: number
+}
+
+export interface SalaryHistoryItem {
+  id: string
+  effective_date: string // YYYY-MM-DD
+  monthly_salary: number
+  note: string | null
+}
+
+export interface OtEntry {
+  id: string
+  entry_mode: OtEntryMode
+  start_at: string
+  end_at: string
+  break_minutes: number
+  ot_type: OtType
+  multiplier: number
+  hourly_rate: number
+  round_minutes: number
+  allowance_amount: number
+  ot_meal_amount: number
+  amount: number
+  note: string | null
+}
+
+export interface WorkDay {
+  id: string
+  work_date: string // YYYY-MM-DD
+  note: string | null
+}

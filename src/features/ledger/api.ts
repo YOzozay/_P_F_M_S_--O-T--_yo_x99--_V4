@@ -1,11 +1,6 @@
-import { supabase } from '../../lib/supabase'
+import { supabase, unwrap } from '../../lib/supabase'
 import { monthRange } from '../../lib/date'
 import type { Category, Kind, Transaction } from '../../lib/types'
-
-function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
-  if (error) throw new Error(error.message)
-  return data as T
-}
 
 /** สมุดส่วนตัว = สมุดแรกที่ผู้ใช้เป็นเจ้าของ (trigger สร้างให้ตอนสมัคร) */
 export async function getPersonalBookId(userId: string): Promise<string> {

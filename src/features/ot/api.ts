@@ -1,0 +1,162 @@
+import { supabase, unwrap } from '../../lib/supabase'
+import type { OtEntry, OtSettings, OtType, SalaryHistoryItem, WorkDay } from '../../lib/types'
+
+const SETTINGS_COLS = [
+  'user_id',
+  'monthly_salary',
+  'hours_per_day',
+  'divisor_days',
+  'cutoff_day',
+  'workday_ot_rate',
+  'holiday_work_rate',
+  'holiday_ot_rate',
+  'round_minutes',
+  'working_days_per_cycle',
+  'ot_meal_threshold_hours',
+  'meal_normal_per_day',
+  'meal_ot_per_day',
+  'fuel_per_day',
+  'diligence_allowance',
+  'social_security_max_base',
+  'social_security_rate',
+  'student_loan_fixed',
+].join(',')
+
+const ENTRY_COLS =
+  'id,entry_mode,start_at,end_at,break_minutes,ot_type,multiplier,hourly_rate,round_minutes,allowance_amount,ot_meal_amount,amount,note'
+
+const SALARY_HISTORY_COLS = 'id,effective_date,monthly_salary,note'
+const WORK_DAY_COLS = 'id,work_date,note'
+
+export type OtSettingsInput = Omit<OtSettings, 'user_id'>
+
+export interface OtEntryInput {
+  entry_mode: 'hours' | 'time'
+  start_at: string
+  end_at: string
+  break_minutes: number
+  ot_type: OtType
+  multiplier: number
+  hourly_rate: number
+  round_minutes: number
+  allowance_amount: number
+  ot_meal_amount: number
+  note: string | null
+}
+
+export async function getOtSettings(userId: string): Promise<OtSettings | null> {
+  return unwrap(
+    await supabase
+      .from('ot_settings')
+      .select(SETTINGS_COLS)
+      .eq('user_id', userId)
+      .maybeSingle(),
+  )
+}
+
+export async function saveOtSettings(userId: string, input: OtSettingsInput): Promise<OtSettings> {
+  return unwrap(
+    await supabase
+      .from('ot_settings')
+      .upsert({ user_id: userId, ...input }, { onConflict: 'user_id' })
+      .select(SETTINGS_COLS)
+      .single(),
+  )
+}
+
+export async function listSalaryHistory(userId: string): Promise<SalaryHistoryItem[]> {
+  return unwrap(
+    await supabase
+      .from('salary_history')
+      .select(SALARY_HISTORY_COLS)
+      .eq('user_id', userId)
+      .order('effective_date', { ascending: false }),
+  ) as SalaryHistoryItem[]
+}
+
+export async function saveSalaryHistory(
+  userId: string,
+  input: { effective_date: string; monthly_salary: number; note: string | null },
+): Promise<SalaryHistoryItem> {
+  return unwrap(
+    await supabase
+      .from('salary_history')
+      .upsert({ user_id: userId, ...input }, { onConflict: 'user_id,effective_date' })
+      .select(SALARY_HISTORY_COLS)
+      .single(),
+  )
+}
+
+export async function deleteSalaryHistory(id: string): Promise<void> {
+  unwrap(await supabase.from('salary_history').delete().eq('id', id).select('id').single())
+}
+
+export async function listOtEntries(
+  userId: string,
+  range?: { fromAt: string; toAt: string },
+): Promise<OtEntry[]> {
+  const all: OtEntry[] = []
+  for (;;) {
+    let query = supabase
+      .from('ot_entries')
+      .select(ENTRY_COLS)
+      .eq('user_id', userId)
+      .order('start_at', { ascending: false })
+      .order('id')
+      .range(all.length, all.length + 499)
+
+    if (range) {
+      query = query.gte('start_at', range.fromAt).lt('start_at', range.toAt)
+    }
+    const page = unwrap(await query) as OtEntry[]
+    all.push(...page)
+    if (page.length === 0) return all
+  }
+}
+
+/** มี id = แก้ไข, ไม่มี = เพิ่มใหม่ */
+export async function saveOtEntry(input: OtEntryInput, id?: string): Promise<void> {
+  const query = id
+    ? supabase.from('ot_entries').update(input).eq('id', id)
+    : supabase.from('ot_entries').insert(input)
+  unwrap(await query.select('id').single())
+}
+
+/** บันทึกหลายรายการพร้อมกันในคำสั่งเดียว (ใช้กับตัวช่วยแยกกะวันหยุด 8 ชม.) */
+export async function insertOtEntries(inputs: OtEntryInput[]): Promise<void> {
+  unwrap(await supabase.from('ot_entries').insert(inputs).select('id'))
+}
+
+export async function deleteOtEntry(id: string): Promise<void> {
+  unwrap(await supabase.from('ot_entries').delete().eq('id', id).select('id').single())
+}
+
+export async function listWorkDays(
+  userId: string,
+  range?: { from: string; to: string },
+): Promise<WorkDay[]> {
+  let query = supabase
+    .from('work_days')
+    .select(WORK_DAY_COLS)
+    .eq('user_id', userId)
+    .order('work_date', { ascending: false })
+
+  if (range) {
+    query = query.gte('work_date', range.from).lte('work_date', range.to)
+  }
+  return unwrap(await query) as WorkDay[]
+}
+
+export async function logWorkDay(userId: string, workDate: string, note: string | null = null): Promise<WorkDay> {
+  return unwrap(
+    await supabase
+      .from('work_days')
+      .upsert({ user_id: userId, work_date: workDate, note }, { onConflict: 'user_id,work_date' })
+      .select(WORK_DAY_COLS)
+      .single(),
+  )
+}
+
+export async function deleteWorkDay(id: string): Promise<void> {
+  unwrap(await supabase.from('work_days').delete().eq('id', id).select('id').single())
+}

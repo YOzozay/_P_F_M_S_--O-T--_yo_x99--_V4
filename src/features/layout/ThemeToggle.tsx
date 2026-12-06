@@ -1,28 +1,12 @@
-import { useState } from 'react'
-
-type Theme = 'light' | 'dark'
-
-function initialTheme(): Theme {
-  if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
-    return 'dark'
-  }
-  return 'light'
-}
+import { useThemeMode } from './theme'
 
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(initialTheme)
-
-  function toggle() {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    document.documentElement.classList.toggle('dark', next === 'dark')
-    localStorage.setItem('theme', next)
-    setTheme(next)
-  }
+  const { theme, toggleTheme } = useThemeMode()
 
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={toggleTheme}
       className="theme-toggle"
       aria-label={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
     >
