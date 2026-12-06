@@ -18,5 +18,7 @@ export function summarize(rows: { kind: 'income' | 'expense'; amount: number }[]
   return { income: income / 100, expense: expense / 100, balance: (income - expense) / 100 }
 }
 
+export const toSatang = (n: number) => Math.round(Number(n) * 100)
+
 export const baht = (n: number) =>
   n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

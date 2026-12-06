@@ -1,0 +1,181 @@
+import { toSatang } from './money.ts'
+import type { InstallmentPayment, InstallmentPlan } from './types.ts'
+
+export const INSTALLMENT_MAX_MONTHS = 600
+
+export interface SchedulePreview {
+  perMonth: number
+  lastMonth: number
+  hasRemainderAdjustment: boolean
+}
+
+/** ตรงกับ trigger generate_payments() ใน 0001_init.sql: ปัดลง 2 ตำแหน่งแล้วปัดเศษลงงวดสุดท้าย */
+export function previewInstallmentSchedule(totalAmount: number, months: number): SchedulePreview | null {
+  if (!Number.isFinite(totalAmount) || !Number.isInteger(months)) return null
+  if (months < 1 || months > INSTALLMENT_MAX_MONTHS) return null
+  const totalSatang = toSatang(totalAmount)
+  if (totalSatang < months) return null
+
+  const perSatang = Math.floor(totalSatang / months)
+  const lastSatang = totalSatang - perSatang * (months - 1)
+  return {
+    perMonth: perSatang / 100,
+    lastMonth: lastSatang / 100,
+    hasRemainderAdjustment: lastSatang !== perSatang,
+  }
+}
+
+/** จำนวนวันจาก fromYmd -> toYmd (บวก = อนาคต, ลบ = เกินกำหนด) */
+export function diffYmdDays(fromYmd: string, toYmd: string): number {
+  const [fy, fm, fd] = fromYmd.split('-').map(Number)
+  const [ty, tm, td] = toYmd.split('-').map(Number)
+  const fromMs = Date.UTC(fy, fm - 1, fd)
+  const toMs = Date.UTC(ty, tm - 1, td)
+  return Math.round((toMs - fromMs) / 86_400_000)
+}
+
+export interface PlanSummary {
+  plan: InstallmentPlan
+  payments: InstallmentPayment[]
+  paidCount: number
+  remainingCount: number
+  paidAmount: number
+  remainingAmount: number
+  nextDue: InstallmentPayment | null
+  overdueCount: number
+  overdueAmount: number
+  progressPct: number
+  isCompleted: boolean
+}
+
+/** สรุปยอดคงเหลือ งวดที่เหลือ และวันครบกำหนดถัดไปของแผนผ่อน 1 แผน (คำนวณเป็นสตางค์) */
+export function summarizePlan(
+  plan: InstallmentPlan,
+  payments: InstallmentPayment[],
+  todayYmd: string,
+): PlanSummary {
+  const sorted = [...payments].sort((a, b) => a.seq - b.seq)
+  let paidSatang = 0
+  let remainingSatang = 0
+  let overdueSatang = 0
+  let paidCount = 0
+  let remainingCount = 0
+  let overdueCount = 0
+  let nextDue: InstallmentPayment | null = null
+
+  for (const p of sorted) {
+    const satang = toSatang(p.amount)
+    if (p.transaction_id !== null) {
+      paidCount++
+      paidSatang += satang
+    } else {
+      remainingCount++
+      remainingSatang += satang
+      if (!nextDue) nextDue = p
+      if (p.due_date < todayYmd) {
+        overdueCount++
+        overdueSatang += satang
+      }
+    }
+  }
+
+  const totalCount = sorted.length
+  return {
+    plan,
+    payments: sorted,
+    paidCount,
+    remainingCount,
+    paidAmount: paidSatang / 100,
+    remainingAmount: remainingSatang / 100,
+    nextDue,
+    overdueCount,
+    overdueAmount: overdueSatang / 100,
+    progressPct: totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0,
+    isCompleted: totalCount > 0 && remainingCount === 0,
+  }
+}
+
+export interface DuePaymentItem {
+  plan: InstallmentPlan
+  payment: InstallmentPayment
+  status: 'overdue' | 'due_soon'
+  daysDelta: number // < 0 เกินกำหนด, 0 ครบวันนี้, > 0 อีก N วัน
+}
+
+/** รวมงวดที่เกินกำหนดและใกล้ครบกำหนด (ค่าเริ่มต้นภายใน 7 วัน) เรียงตามวันครบกำหนด */
+export function collectDuePayments(
+  summaries: Pick<PlanSummary, 'plan' | 'payments'>[],
+  todayYmd: string,
+  withinDays = 7,
+): DuePaymentItem[] {
+  const due: DuePaymentItem[] = []
+  for (const { plan, payments } of summaries) {
+    for (const payment of payments) {
+      if (payment.transaction_id !== null) continue
+      const daysDelta = diffYmdDays(todayYmd, payment.due_date)
+      if (daysDelta < 0) {
+        due.push({ plan, payment, status: 'overdue', daysDelta })
+      } else if (daysDelta <= withinDays) {
+        due.push({ plan, payment, status: 'due_soon', daysDelta })
+      }
+    }
+  }
+  return due.sort(
+    (a, b) =>
+      a.payment.due_date.localeCompare(b.payment.due_date) ||
+      a.payment.seq - b.payment.seq ||
+      a.plan.title.localeCompare(b.plan.title),
+  )
+}
+
+export interface AllPlansSummary {
+  totalRemainingAmount: number
+  activeCount: number
+  completedCount: number
+  overdueCount: number
+  overdueAmount: number
+  dueSoonCount: number
+  dueSoonAmount: number
+}
+
+export function summarizeAllPlans(
+  summaries: PlanSummary[],
+  todayYmd: string,
+  withinDays = 7,
+): AllPlansSummary {
+  let remainingSatang = 0
+  let activeCount = 0
+  let completedCount = 0
+
+  for (const s of summaries) {
+    remainingSatang += toSatang(s.remainingAmount)
+    if (s.isCompleted) completedCount++
+    else activeCount++
+  }
+
+  const due = collectDuePayments(summaries, todayYmd, withinDays)
+  let overdueCount = 0
+  let overdueSatang = 0
+  let dueSoonCount = 0
+  let dueSoonSatang = 0
+  for (const item of due) {
+    const satang = toSatang(item.payment.amount)
+    if (item.status === 'overdue') {
+      overdueCount++
+      overdueSatang += satang
+    } else {
+      dueSoonCount++
+      dueSoonSatang += satang
+    }
+  }
+
+  return {
+    totalRemainingAmount: remainingSatang / 100,
+    activeCount,
+    completedCount,
+    overdueCount,
+    overdueAmount: overdueSatang / 100,
+    dueSoonCount,
+    dueSoonAmount: dueSoonSatang / 100,
+  }
+}

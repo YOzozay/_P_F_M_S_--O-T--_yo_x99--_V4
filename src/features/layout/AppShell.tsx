@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../../lib/supabase'
+import InstallmentsPage from '../installments/InstallmentsPage'
 import Ledger from '../ledger/Ledger'
 import OtPage from '../ot/OtPage'
 import SettingsPage from '../settings/SettingsPage'
@@ -10,17 +11,10 @@ import { NAV_ITEMS, type TabId } from './nav'
 import Sidebar from './Sidebar'
 import ThemeToggle from './ThemeToggle'
 
-const PLACEHOLDERS: Record<'dashboard' | 'installments', { title: string; detail: string; phase: string }> = {
-  dashboard: {
-    title: 'ภาพรวมการเงิน (Dashboard)',
-    phase: 'Phase 5',
-    detail: 'สรุปรายรับ–รายจ่ายประจำเดือน, ยอด OT รอบปัจจุบัน, อัตรา Burn Rate และงวดผ่อนชำระที่ใกล้ถึงกำหนด',
-  },
-  installments: {
-    title: 'ติดตามยอดผ่อนชำระ',
-    phase: 'Phase 3',
-    detail: 'สร้างแผนผ่อนชำระ ดูยอดคงเหลือ งวดถัดไป และกดจ่ายงวดเพื่อลงบัญชีรายจ่ายให้อัตโนมัติ',
-  },
+const DASHBOARD_PLACEHOLDER = {
+  title: 'ภาพรวมการเงิน (Dashboard)',
+  phase: 'Phase 5',
+  detail: 'สรุปรายรับ–รายจ่ายประจำเดือน, ยอด OT รอบปัจจุบัน, อัตรา Burn Rate และงวดผ่อนชำระที่ใกล้ถึงกำหนด',
 }
 
 export default function AppShell({ user }: { user: User }) {
@@ -61,13 +55,15 @@ export default function AppShell({ user }: { user: User }) {
               <Ledger user={user} />
             ) : tab === 'ot' ? (
               <OtPage user={user} onOpenSettings={() => setTab('settings')} />
+            ) : tab === 'installments' ? (
+              <InstallmentsPage user={user} />
             ) : tab === 'settings' ? (
               <SettingsPage userId={user.id} onGoToOt={() => setTab('ot')} />
             ) : (
               <section className="card placeholder-card">
-                <span className="badge">{PLACEHOLDERS[tab].phase}</span>
-                <h2>{PLACEHOLDERS[tab].title}</h2>
-                <p className="text-muted">{PLACEHOLDERS[tab].detail}</p>
+                <span className="badge">{DASHBOARD_PLACEHOLDER.phase}</span>
+                <h2>{DASHBOARD_PLACEHOLDER.title}</h2>
+                <p className="text-muted">{DASHBOARD_PLACEHOLDER.detail}</p>
                 <button type="button" className="btn-primary" onClick={() => setTab('ledger')}>
                   กลับไปหน้ารายรับจ่าย
                 </button>

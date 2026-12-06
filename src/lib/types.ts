@@ -67,3 +67,29 @@ export interface WorkDay {
   work_date: string // YYYY-MM-DD
   note: string | null
 }
+
+export type BookRole = 'owner' | 'editor' | 'viewer'
+
+export interface BookOption {
+  id: string
+  name: string
+  role: BookRole
+}
+
+export interface InstallmentPlan {
+  id: string
+  user_id: string
+  title: string
+  total_amount: number
+  months: number
+  first_due: string // YYYY-MM-DD
+}
+
+export interface InstallmentPayment {
+  id: string
+  plan_id: string
+  seq: number
+  due_date: string // YYYY-MM-DD
+  amount: number
+  transaction_id: string | null
+}
