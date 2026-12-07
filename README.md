@@ -10,7 +10,7 @@
 - **สำรองข้อมูล & PWA**: ดาวน์โหลดข้อมูลทั้งหมดเป็น JSON หรือ CSV (ทุกสมุด/ทุกเดือน) และติดตั้งลงหน้าจอมือถือ/เดสก์ท็อปได้ผ่าน `manifest.webmanifest`
 
 ## ติดตั้งและรันบนเครื่อง
-1. สร้างโปรเจกต์ Supabase (Postgres) แล้วรัน migration เรียงลำดับใน `supabase/migrations/0001_init.sql` ถึง `0007_ot_meal_allowance.sql`
+1. สร้างโปรเจกต์ Supabase (Postgres) แล้วรัน migration เรียงลำดับใน `supabase/migrations/0001_init.sql` ถึง `0009_chat_table_grants.sql`
    ตรวจสอบว่า RLS เปิดครบทุกตารางด้วย:
    ```sql
    select tablename, rowsecurity from pg_tables where schemaname = 'public' order by tablename;
@@ -49,3 +49,19 @@
    - นำ `https://<your-site>.pages.dev` ไปตั้งใน **Site URL** และ **Redirect URLs** ของ Supabase Authentication > URL Configuration
 
 > **หมายเหตุสำคัญ (Supabase Free Plan)**: พื้นที่ฐานข้อมูลฟรี 500 MB ไม่มี backup อัตโนมัติ และโปรเจกต์จะหยุดชั่วคราวหากไม่มีการใช้งานครบ 7 วัน แนะนำให้กดดาวน์โหลดไฟล์สำรอง (JSON / CSV) ในหน้า **ตั้งค่า & แชร์** เป็นประจำครับ
+
+## Telegram Bot (Phase 6 — บันทึกผ่านแชต)
+1. สร้างบอทจาก `@BotFather` บน Telegram เพื่อรับ `Bot Token`
+2. ตั้ง Secret บน Supabase Edge Function (`telegram-webhook`) ผ่าน Dashboard หรือ Supabase CLI (**ห้าม** ใส่ในโค้ด/Git):
+   - `TELEGRAM_BOT_TOKEN`: token จาก `@BotFather`
+   - `TELEGRAM_WEBHOOK_SECRET`: ข้อความสุ่มยาวสำหรับตรวจ header `X-Telegram-Bot-Api-Secret-Token`
+   *(ตัวแปร `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` ถูกฉีดเข้า Edge Runtime ฝั่งเซิร์ฟเวอร์อัตโนมัติ ห้ามนำ `service_role` ไปใส่ฝั่งเว็บ)*
+3. ลงทะเบียน Webhook กับ Telegram (แทนค่า `<PROJECT_REF>`, `<BOT_TOKEN>`, `<WEBHOOK_SECRET>`):
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url":"https://<PROJECT_REF>.supabase.co/functions/v1/telegram-webhook","secret_token":"<WEBHOOK_SECRET>"}'
+   ```
+4. เปิดหน้าเว็บ **ตั้งค่า & แชร์** → กด **สร้างรหัสเชื่อมต่อ 6 หลัก** แล้วส่ง `/link <รหัส>` ให้บอทใน Telegram
+5. **ความเป็นส่วนตัว & ข้อควรระวัง LINE**: ข้อความผ่านบอท Telegram วิ่งผ่านเซิร์ฟเวอร์ของ Telegram (ไม่ได้เข้ารหัส end-to-end) และหากจะต่อยอด LINE Messaging API ในอนาคต ควรตรวจสอบประกาศเปลี่ยนแปลง Reply API ของ LINE (ตามข้อมูลรองที่มีกำหนด 1 ก.พ. 2027) กับเอกสารทางการของ LINE ก่อนพัฒนา adapter
+

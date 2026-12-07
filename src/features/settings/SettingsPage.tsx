@@ -3,6 +3,7 @@ import OtSettingsCard from '../ot/OtSettingsCard'
 import SalaryHistoryCard from '../ot/SalaryHistoryCard'
 import SharingCard from '../sharing/SharingCard'
 import BackupCard from './BackupCard'
+import TelegramCard from './TelegramCard'
 
 interface Props {
   userId: string
@@ -52,6 +53,8 @@ export default function SettingsPage({
         />
 
         <BackupCard userId={userId} userEmail={userEmail} />
+
+        <TelegramCard userId={userId} />
       </div>
     </div>
   )
