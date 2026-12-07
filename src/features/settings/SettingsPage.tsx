@@ -1,13 +1,29 @@
 import { useState } from 'react'
 import OtSettingsCard from '../ot/OtSettingsCard'
 import SalaryHistoryCard from '../ot/SalaryHistoryCard'
+import SharingCard from '../sharing/SharingCard'
 
 interface Props {
   userId: string
+  userEmail: string
+  activeBookId: string
+  booksVersion: number
+  onSelectBook: (bookId: string) => void
+  onOpenLedgerBook: (bookId: string) => void
+  onBooksChanged: () => void
   onGoToOt: () => void
 }
 
-export default function SettingsPage({ userId, onGoToOt }: Props) {
+export default function SettingsPage({
+  userId,
+  userEmail,
+  activeBookId,
+  booksVersion,
+  onSelectBook,
+  onOpenLedgerBook,
+  onBooksChanged,
+  onGoToOt,
+}: Props) {
   const [syncedSalary, setSyncedSalary] = useState<number | null>(null)
 
   return (
@@ -24,13 +40,15 @@ export default function SettingsPage({ userId, onGoToOt }: Props) {
           onLatestSalaryChanged={(sal) => setSyncedSalary(sal)}
         />
 
-        <section className="card placeholder-card">
-          <span className="badge">Phase 4</span>
-          <h2>แชร์สมุดบัญชีกับเพื่อน</h2>
-          <p className="text-muted">
-            สร้างสมุดใหม่ เชิญเพื่อนผ่าน Gmail และกำหนดสิทธิ์ (Owner / Editor / Viewer) จะพร้อมใช้งานใน Phase 4
-          </p>
-        </section>
+        <SharingCard
+          userId={userId}
+          userEmail={userEmail}
+          activeBookId={activeBookId}
+          booksVersion={booksVersion}
+          onSelectBook={onSelectBook}
+          onOpenLedgerBook={onOpenLedgerBook}
+          onBooksChanged={onBooksChanged}
+        />
       </div>
     </div>
   )

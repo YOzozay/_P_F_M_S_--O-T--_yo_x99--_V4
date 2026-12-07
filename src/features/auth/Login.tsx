@@ -9,7 +9,7 @@ function callbackError() {
   return q.get('error_description') ?? h.get('error_description') ?? ''
 }
 
-export default function Login() {
+export default function Login({ hasPendingInvite = false }: { hasPendingInvite?: boolean }) {
   const [error, setError] = useState(callbackError)
   return (
     <main className="login-page">
@@ -22,6 +22,11 @@ export default function Login() {
           <h1>OT &amp; การเงิน</h1>
           <p className="text-muted">บันทึกโอที รายรับจ่าย และผ่อนชำระในที่เดียว</p>
         </div>
+        {hasPendingInvite && (
+          <p className="info-hint">
+            คุณเปิดลิงก์คำเชิญแชร์สมุดบัญชี — กรุณาเข้าสู่ระบบด้วย Gmail ที่ได้รับเชิญเพื่อตอบรับอัตโนมัติ
+          </p>
+        )}
         <button
           type="button"
           className="google-btn"

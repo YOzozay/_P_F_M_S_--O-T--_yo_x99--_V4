@@ -21,19 +21,42 @@ export async function addCategory(bookId: string, name: string, kind: Kind): Pro
     .insert({ book_id: bookId, name, kind }).select('id,name,kind').single())
 }
 
+interface TxJoinRow {
+  id: string
+  kind: Kind
+  category_id: string | null
+  amount: number
+  occurred_on: string
+  note: string | null
+  created_by: string | null
+  profiles: { display_name: string | null } | { display_name: string | null }[] | null
+}
+
 export async function listTransactions(bookId: string, month: string): Promise<Transaction[]> {
   const { from, to } = monthRange(month)
   const all: Transaction[] = []
   // Data API จำกัดจำนวนแถวต่อครั้ง จึงดึงเป็นหน้าจนกว่าจะหมด
   for (;;) {
     const page = unwrap(await supabase.from('transactions')
-      .select('id,kind,category_id,amount,occurred_on,note')
+      .select('id,kind,category_id,amount,occurred_on,note,created_by,profiles(display_name)')
       .eq('book_id', bookId).gte('occurred_on', from).lt('occurred_on', to)
       .order('occurred_on', { ascending: false })
       .order('created_at', { ascending: false })
       .order('id')
-      .range(all.length, all.length + 499)) as Transaction[]
-    all.push(...page)
+      .range(all.length, all.length + 499)) as TxJoinRow[]
+    for (const r of page) {
+      const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles
+      all.push({
+        id: r.id,
+        kind: r.kind,
+        category_id: r.category_id,
+        amount: Number(r.amount),
+        occurred_on: r.occurred_on,
+        note: r.note,
+        created_by: r.created_by,
+        creator_name: prof?.display_name ?? null,
+      })
+    }
     if (page.length === 0) return all
   }
 }

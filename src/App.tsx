@@ -3,6 +3,7 @@ import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './lib/supabase'
+import { extractInviteIdFromPath, PENDING_INVITE_STORAGE_KEY } from './lib/sharing'
 import Login from './features/auth/Login'
 import AppShell from './features/layout/AppShell'
 import ErrorBoundary from './features/layout/ErrorBoundary'
@@ -15,8 +16,19 @@ function initialTheme(): ThemeMode {
   return 'light'
 }
 
+function capturePendingInvite(): string | null {
+  if (typeof window === 'undefined') return null
+  const fromPath = extractInviteIdFromPath(window.location.pathname)
+  if (fromPath) {
+    localStorage.setItem(PENDING_INVITE_STORAGE_KEY, fromPath)
+    return fromPath
+  }
+  return localStorage.getItem(PENDING_INVITE_STORAGE_KEY)
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [pendingInviteId, setPendingInviteId] = useState<string | null>(capturePendingInvite)
   const [theme, setTheme] = useState<ThemeMode>(initialTheme)
 
   useEffect(() => {
@@ -49,11 +61,16 @@ export default function App() {
       </main>
     )
   } else if (!session) {
-    body = <Login />
+    body = <Login hasPendingInvite={Boolean(pendingInviteId)} />
   } else {
     body = (
       <ErrorBoundary resetKey={session.user.id}>
-        <AppShell key={session.user.id} user={session.user} />
+        <AppShell
+          key={session.user.id}
+          user={session.user}
+          pendingInviteId={pendingInviteId}
+          onInviteHandled={() => setPendingInviteId(null)}
+        />
       </ErrorBoundary>
     )
   }

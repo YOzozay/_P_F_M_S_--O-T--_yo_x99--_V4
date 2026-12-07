@@ -1001,6 +1001,46 @@ button { font: inherit; }
   font-size: 1rem;
 }
 
+.book-switcher-head { display: grid; gap: 8px; }
+.book-quick-form { display: flex; gap: 6px; align-items: center; }
+.book-quick-form .input-base { flex: 1; min-width: 0; }
+
+/* ---- Sharing ---- */
+.sharing-card { display: grid; gap: 14px; }
+.sharing-subform { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sharing-subform .input-base { flex: 1; min-width: 160px; }
+.sharing-book-bar { display: grid; gap: 8px; }
+.sharing-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.sharing-section h3 { margin: 0; font-size: 0.94rem; }
+.sharing-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sharing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 0.55rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-input-muted);
+}
+.sharing-member-info { display: grid; gap: 2px; min-width: 0; }
+.select-sm { padding: 5px 8px; font-size: 0.82rem; }
+.sharing-invite-form { display: grid; gap: 8px; }
+.invite-received-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 0.6rem;
+  background-color: var(--color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
 /* ---- Installments & Pay Modal ---- */
 .installments-top { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .btn-sm { padding: 6px 12px; font-size: 0.82rem; border-radius: 0.5rem; }
@@ -1194,6 +1234,10 @@ button { font: inherit; }
     grid-template-columns: 104px 1fr 144px 118px;
     gap: 12px;
   }
+  .tx-table-head.is-readonly,
+  .tx-row.is-readonly {
+    grid-template-columns: 104px 1fr 144px;
+  }
   .tx-row:first-child { border-top: 1px solid var(--color-border); }
   .tx-date { display: block; }
   .tx-actions { grid-column: auto; }
@@ -1242,6 +1286,9 @@ button { font: inherit; }
     grid-template-columns: 350px 1fr;
     gap: 20px;
     align-items: start;
+  }
+  .ledger-grid.is-single {
+    grid-template-columns: 1fr;
   }
   .ledger-form-col {
     position: sticky;

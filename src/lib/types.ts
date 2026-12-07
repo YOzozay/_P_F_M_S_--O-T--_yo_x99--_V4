@@ -13,6 +13,8 @@ export interface Transaction {
   amount: number
   occurred_on: string // YYYY-MM-DD
   note: string | null
+  created_by?: string | null
+  creator_name?: string | null
 }
 
 export type OtType = 'workday_ot' | 'holiday_work' | 'holiday_ot'
@@ -74,6 +76,23 @@ export interface BookOption {
   id: string
   name: string
   role: BookRole
+  owner_id?: string
+}
+
+export interface BookMember {
+  book_id: string
+  user_id: string
+  role: BookRole
+  display_name: string | null
+  avatar_url: string | null
+}
+
+export interface BookInvite {
+  id: string
+  book_id: string
+  email: string
+  role: Exclude<BookRole, 'owner'>
+  expires_at: string
 }
 
 export interface InstallmentPlan {
