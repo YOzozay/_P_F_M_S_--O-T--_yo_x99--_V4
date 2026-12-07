@@ -2,6 +2,7 @@ import { useState } from 'react'
 import OtSettingsCard from '../ot/OtSettingsCard'
 import SalaryHistoryCard from '../ot/SalaryHistoryCard'
 import SharingCard from '../sharing/SharingCard'
+import BackupCard from './BackupCard'
 
 interface Props {
   userId: string
@@ -49,6 +50,8 @@ export default function SettingsPage({
           onOpenLedgerBook={onOpenLedgerBook}
           onBooksChanged={onBooksChanged}
         />
+
+        <BackupCard userId={userId} userEmail={userEmail} />
       </div>
     </div>
   )

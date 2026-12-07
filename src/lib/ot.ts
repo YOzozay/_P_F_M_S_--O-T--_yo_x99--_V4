@@ -1,4 +1,5 @@
 import { todayBangkok } from './date.ts'
+import { csvCell } from './export.ts'
 import type { OtEntry, OtSettings, OtType, SalaryHistoryItem, WorkDay } from './types.ts'
 
 export const OT_TYPE_LABEL: Record<OtType, string> = {
@@ -536,13 +537,6 @@ export function groupEntriesByCycle(entries: OtEntry[], cutoffDay = 20): OtCycle
         totalMinutes: sum.totalMinutes,
       }
     })
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  const raw = value == null ? '' : String(value)
-  // ป้องกัน Excel formula injection สำหรับข้อความที่ขึ้นต้นด้วย =, +, -, @
-  const safe = /^[=+\-@]/.test(raw) && typeof value === 'string' ? `'${raw}` : raw
-  return `"${safe.replace(/"/g, '""')}"`
 }
 
 export function otEntriesToCsv(entries: OtEntry[], cutoffDay = 20): string {

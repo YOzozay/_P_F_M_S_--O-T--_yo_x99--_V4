@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { todayBangkok } from '../../lib/date'
+import { downloadTextFile } from '../../lib/export'
 import { baht } from '../../lib/money'
 import {
   bangkokParts,
@@ -29,16 +30,6 @@ interface Props {
 
 type Scope = 'cycle' | 'all'
 type DaysMode = 'logged' | 'custom'
-
-function downloadCsv(filename: string, content: string) {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
 
 export default function OtPage({ user, onOpenSettings }: Props) {
   const [settings, setSettings] = useState<OtSettings | null | undefined>(undefined)
@@ -471,7 +462,7 @@ export default function OtPage({ user, onOpenSettings }: Props) {
               disabled={rows.length === 0}
               onClick={() => {
                 const csv = otEntriesToCsv(rows, settings.cutoff_day)
-                downloadCsv(`ot-${scope === 'cycle' ? cycle : 'all'}.csv`, csv)
+                downloadTextFile(`ot-${scope === 'cycle' ? cycle : 'all'}.csv`, csv, 'text/csv;charset=utf-8')
               }}
             >
               ส่งออก CSV

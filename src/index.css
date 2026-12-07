@@ -1041,6 +1041,46 @@ button { font: inherit; }
   border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
 }
 
+/* ---- Dashboard & Backup ---- */
+.dash-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dash-toolbar-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; flex: 1; min-width: 240px; }
+.dash-filter-item { min-width: 180px; flex: 1; max-width: 260px; }
+.dash-kpis { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.dash-panels { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.dash-panel { display: grid; gap: 12px; align-content: start; }
+.plan-progress-fill.is-high { background-color: var(--color-danger); }
+.dash-cat-list { display: grid; gap: 6px; padding-top: 4px; }
+.dash-cat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+}
+.dash-cat-row strong,
+.dash-tx-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-tx-list { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--color-border); }
+.dash-tx-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.88rem;
+}
+.dash-tx-row:first-child { border-top: none; }
+
+.backup-actions { display: grid; gap: 8px; }
+.backup-csv-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+
 /* ---- Installments & Pay Modal ---- */
 .installments-top { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .btn-sm { padding: 6px 12px; font-size: 0.82rem; border-radius: 0.5rem; }
@@ -1273,6 +1313,9 @@ button { font: inherit; }
   .ot-hours { text-align: right; }
 
   .installments-top { grid-template-columns: repeat(3, 1fr); }
+  .dash-kpis { grid-template-columns: repeat(2, 1fr); }
+  .dash-panels { grid-template-columns: 1fr 1fr; }
+  .backup-csv-grid { grid-template-columns: repeat(3, 1fr); }
   .due-row { grid-template-columns: 1fr auto auto; }
   .due-row .btn-sm { grid-column: auto; }
   .payment-row { grid-template-columns: 110px 1fr 120px 110px; padding: 9px 8px; }
@@ -1290,6 +1333,7 @@ button { font: inherit; }
   .ledger-grid.is-single {
     grid-template-columns: 1fr;
   }
+  .dash-kpis { grid-template-columns: repeat(4, 1fr); }
   .ledger-form-col {
     position: sticky;
     top: 20px;

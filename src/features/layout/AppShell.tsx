@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { formatInviteError, PENDING_INVITE_STORAGE_KEY } from '../../lib/sharing'
 import { supabase } from '../../lib/supabase'
+import DashboardPage from '../dashboard/DashboardPage'
 import InstallmentsPage from '../installments/InstallmentsPage'
 import Ledger from '../ledger/Ledger'
 import OtPage from '../ot/OtPage'
@@ -12,12 +13,6 @@ import ErrorBoundary from './ErrorBoundary'
 import { NAV_ITEMS, type TabId } from './nav'
 import Sidebar from './Sidebar'
 import ThemeToggle from './ThemeToggle'
-
-const DASHBOARD_PLACEHOLDER = {
-  title: 'ภาพรวมการเงิน (Dashboard)',
-  phase: 'Phase 5',
-  detail: 'สรุปรายรับ–รายจ่ายประจำเดือน, ยอด OT รอบปัจจุบัน, อัตรา Burn Rate และงวดผ่อนชำระที่ใกล้ถึงกำหนด',
-}
 
 // กัน React StrictMode ยิง accept_invite ซ้ำ (เพราะคำเชิญถูกลบหลังใช้ครั้งแรก)
 const inflightInvites = new Map<string, Promise<string>>()
@@ -36,7 +31,7 @@ interface Props {
 }
 
 export default function AppShell({ user, pendingInviteId, onInviteHandled }: Props) {
-  const [tab, setTab] = useState<TabId>('ledger')
+  const [tab, setTab] = useState<TabId>('dashboard')
   const [activeBookId, setActiveBookId] = useState('')
   const [booksVersion, setBooksVersion] = useState(0)
   const [inviteStatus, setInviteStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -108,8 +103,16 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
             </div>
           )}
 
-          <ErrorBoundary resetKey={tab} onReset={() => setTab('ledger')}>
-            {tab === 'ledger' ? (
+          <ErrorBoundary resetKey={tab} onReset={() => setTab('dashboard')}>
+            {tab === 'dashboard' ? (
+              <DashboardPage
+                user={user}
+                activeBookId={activeBookId}
+                booksVersion={booksVersion}
+                onSelectBook={setActiveBookId}
+                onNavigate={setTab}
+              />
+            ) : tab === 'ledger' ? (
               <Ledger
                 user={user}
                 activeBookId={activeBookId}
@@ -122,7 +125,7 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
               <OtPage user={user} onOpenSettings={() => setTab('settings')} />
             ) : tab === 'installments' ? (
               <InstallmentsPage user={user} />
-            ) : tab === 'settings' ? (
+            ) : (
               <SettingsPage
                 userId={user.id}
                 userEmail={email}
@@ -136,15 +139,6 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
                 onBooksChanged={() => setBooksVersion((v) => v + 1)}
                 onGoToOt={() => setTab('ot')}
               />
-            ) : (
-              <section className="card placeholder-card">
-                <span className="badge">{DASHBOARD_PLACEHOLDER.phase}</span>
-                <h2>{DASHBOARD_PLACEHOLDER.title}</h2>
-                <p className="text-muted">{DASHBOARD_PLACEHOLDER.detail}</p>
-                <button type="button" className="btn-primary" onClick={() => setTab('ledger')}>
-                  กลับไปหน้ารายรับจ่าย
-                </button>
-              </section>
             )}
           </ErrorBoundary>
         </main>
