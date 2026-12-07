@@ -197,6 +197,7 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
         .select('id,plan_id,seq,due_date,amount')
         .in('plan_id', list.map((p) => p.id))
         .is('transaction_id', null)
+        .is('paid_on', null)
         .order('seq')
       if (pErr) throw new Error(pErr.message)
 
@@ -296,7 +297,7 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
     async payInstallmentForUser(userId, input) {
       const { data: payRow, error } = await admin
         .from('installment_payments')
-        .select('id,seq,amount,transaction_id,installment_plans!inner(user_id,title,months)')
+        .select('id,seq,amount,transaction_id,paid_on,installment_plans!inner(user_id,title,months)')
         .eq('id', input.payment_id)
         .maybeSingle()
       if (error) throw new Error(error.message)
@@ -306,11 +307,12 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
         seq: number
         amount: number
         transaction_id: string | null
+        paid_on: string | null
         installment_plans: { user_id: string; title: string; months: number } | { user_id: string; title: string; months: number }[]
       }
       const plan = Array.isArray(r.installment_plans) ? r.installment_plans[0] : r.installment_plans
       if (!plan || plan.user_id !== userId) return 'not_found'
-      if (r.transaction_id !== null) return 'already_paid'
+      if (r.transaction_id !== null || r.paid_on !== null) return 'already_paid'
 
       const note = `${plan.title} งวด ${r.seq}/${plan.months}`
       const { data: tx, error: txErr } = await admin
@@ -335,6 +337,7 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
         .update({ transaction_id: txId })
         .eq('id', r.id)
         .is('transaction_id', null)
+        .is('paid_on', null)
         .select('id')
         .maybeSingle()
       if (linkErr) throw new Error(linkErr.message)

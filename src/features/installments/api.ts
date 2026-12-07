@@ -1,8 +1,8 @@
 import { supabase, unwrap } from '../../lib/supabase'
 import type { BookOption, BookRole, InstallmentPayment, InstallmentPlan } from '../../lib/types'
 
-const PLAN_COLS = 'id,user_id,title,total_amount,months,first_due'
-const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id'
+const PLAN_COLS = 'id,user_id,title,total_amount,months,first_due,initial_paid_months'
+const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id,paid_on'
 
 interface BookMemberRow {
   role: BookRole
@@ -78,13 +78,50 @@ export async function listPlansWithPayments(userId: string): Promise<{
 
 export async function createPlan(
   userId: string,
-  input: { title: string; total_amount: number; months: number; first_due: string },
+  input: {
+    title: string
+    total_amount: number
+    months: number
+    first_due: string
+    initial_paid_months?: number
+  },
 ): Promise<InstallmentPlan> {
   return unwrap(
     await supabase
       .from('installment_plans')
-      .insert({ user_id: userId, ...input })
+      .insert({
+        user_id: userId,
+        title: input.title,
+        total_amount: input.total_amount,
+        months: input.months,
+        first_due: input.first_due,
+        initial_paid_months: input.initial_paid_months ?? 0,
+      })
       .select(PLAN_COLS)
+      .single(),
+  )
+}
+
+export async function markPaymentPaidRetroactive(paymentId: string, paidOn: string): Promise<void> {
+  unwrap(
+    await supabase
+      .from('installment_payments')
+      .update({ paid_on: paidOn })
+      .eq('id', paymentId)
+      .is('transaction_id', null)
+      .select('id')
+      .single(),
+  )
+}
+
+export async function unmarkPaymentPaidRetroactive(paymentId: string): Promise<void> {
+  unwrap(
+    await supabase
+      .from('installment_payments')
+      .update({ paid_on: null })
+      .eq('id', paymentId)
+      .is('transaction_id', null)
+      .select('id')
       .single(),
   )
 }

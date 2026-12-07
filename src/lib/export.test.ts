@@ -49,13 +49,15 @@ test('transactionsToCsv และ installmentsToCsv ส่งออก UTF-8 BOM
   ]
   const paymentsByPlan: Record<string, InstallmentPayment[]> = {
     p1: [
-      { id: 'pay2', plan_id: 'p1', seq: 2, due_date: '2027-01-01', amount: 500, transaction_id: null },
+      { id: 'pay2', plan_id: 'p1', seq: 2, due_date: '2027-01-01', amount: 500, transaction_id: null, paid_on: '2026-12-02' },
       { id: 'pay1', plan_id: 'p1', seq: 1, due_date: '2026-12-01', amount: 500, transaction_id: 'tx1' },
+      { id: 'pay3', plan_id: 'p1', seq: 3, due_date: '2027-02-01', amount: 500, transaction_id: null },
     ],
   }
   const instCsv = installmentsToCsv(plans, paymentsByPlan)
   assert.ok(instCsv.includes('"ประกัน"'))
   assert.ok(instCsv.includes('"จ่ายแล้ว"'))
+  assert.ok(instCsv.includes('"จ่ายแล้ว (ย้อนหลัง)"'))
   assert.ok(instCsv.includes('"รอชำระ"'))
   assert.ok(instCsv.indexOf('2026-12-01') < instCsv.indexOf('2027-01-01'))
 

@@ -102,6 +102,7 @@ export interface InstallmentPlan {
   total_amount: number
   months: number
   first_due: string // YYYY-MM-DD
+  initial_paid_months?: number
 }
 
 export interface InstallmentPayment {
@@ -111,4 +112,5 @@ export interface InstallmentPayment {
   due_date: string // YYYY-MM-DD
   amount: number
   transaction_id: string | null
+  paid_on?: string | null // YYYY-MM-DD เมื่อบันทึกจ่ายย้อนหลัง (ไม่ได้ลงรายจ่ายในสมุด)
 }

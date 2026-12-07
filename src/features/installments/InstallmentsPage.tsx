@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { todayBangkok } from '../../lib/date'
 import {
   collectDuePayments,
+  isInstallmentPaid,
   summarizeAllPlans,
   summarizePlan,
   type DuePaymentItem,
@@ -30,6 +31,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const [payTarget, setPayTarget] = useState<{ plan: InstallmentPlan; payment: InstallmentPayment } | null>(null)
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -71,11 +73,16 @@ export default function InstallmentsPage({ user }: { user: User }) {
     total_amount: number
     months: number
     first_due: string
+    initial_paid_months: number
   }) {
     try {
       const created = await api.createPlan(user.id, input)
       setError('')
-      setNotice(`สร้างแผน "${created.title}" จำนวน ${created.months} งวดเรียบร้อยแล้ว`)
+      setNotice(
+        input.initial_paid_months > 0
+          ? `สร้างแผน "${created.title}" จำนวน ${created.months} งวด (บันทึกจ่ายย้อนหลังแล้ว ${input.initial_paid_months} งวด) เรียบร้อยแล้ว`
+          : `สร้างแผน "${created.title}" จำนวน ${created.months} งวดเรียบร้อยแล้ว`,
+      )
       await latestReload.current()
       return true
     } catch (e) {
@@ -129,6 +136,34 @@ export default function InstallmentsPage({ user }: { user: User }) {
       )
     }
     await latestReload.current()
+  }
+
+  async function handleMarkRetro(planTitle: string, p: InstallmentPayment) {
+    setBusyPaymentId(p.id)
+    try {
+      await api.markPaymentPaidRetroactive(p.id, p.due_date)
+      setError('')
+      setNotice(`มาร์ค "${planTitle}" งวด ${p.seq} เป็นจ่ายแล้วแบบย้อนหลัง (ไม่ลงสมุดรายจ่าย)`)
+      await latestReload.current()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusyPaymentId(null)
+    }
+  }
+
+  async function handleUnmarkRetro(planTitle: string, p: InstallmentPayment) {
+    setBusyPaymentId(p.id)
+    try {
+      await api.unmarkPaymentPaidRetroactive(p.id)
+      setError('')
+      setNotice(`ยกเลิกสถานะจ่ายย้อนหลังของ "${planTitle}" งวด ${p.seq} แล้ว`)
+      await latestReload.current()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusyPaymentId(null)
+    }
   }
 
   const today = todayBangkok()
@@ -341,6 +376,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                       </div>
                       <small className="text-muted">
                         จ่ายแล้ว {s.paidCount}/{s.plan.months} งวด ({s.progressPct}%)
+                        {s.retroactiveCount > 0 ? ` · ย้อนหลัง ${s.retroactiveCount} งวด` : ''}
                       </small>
                     </div>
 
@@ -390,8 +426,10 @@ export default function InstallmentsPage({ user }: { user: User }) {
                     {isOpen && (
                       <ul className="payment-list" aria-label={`ตารางงวด ${s.plan.title}`}>
                         {s.payments.map((p) => {
-                          const isPaid = p.transaction_id !== null
+                          const isPaid = isInstallmentPaid(p)
+                          const isRetroPaid = p.transaction_id === null && (p.paid_on ?? null) !== null
                           const isOverdue = !isPaid && p.due_date < today
+                          const isBusy = busyPaymentId === p.id
                           return (
                             <li key={p.id} className={`payment-row ${isPaid ? 'is-paid' : ''}`}>
                               <span className="payment-seq">งวด {p.seq}/{s.plan.months}</span>
@@ -401,16 +439,39 @@ export default function InstallmentsPage({ user }: { user: User }) {
                               </span>
                               <strong className="payment-amt">฿{baht(Number(p.amount))}</strong>
                               <div className="payment-action">
-                                {isPaid ? (
+                                {p.transaction_id !== null ? (
                                   <span className="due-pill is-paid">✓ จ่ายแล้ว</span>
+                                ) : isRetroPaid ? (
+                                  <>
+                                    <span className="due-pill is-paid">✓ ย้อนหลัง</span>
+                                    <button
+                                      type="button"
+                                      className="btn-link btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => void handleUnmarkRetro(s.plan.title, p)}
+                                    >
+                                      ยกเลิกย้อนหลัง
+                                    </button>
+                                  </>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    className="btn-outline btn-sm"
-                                    onClick={() => setPayTarget({ plan: s.plan, payment: p })}
-                                  >
-                                    จ่ายงวดนี้
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn-outline btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => setPayTarget({ plan: s.plan, payment: p })}
+                                    >
+                                      จ่ายงวดนี้
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-link btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => void handleMarkRetro(s.plan.title, p)}
+                                    >
+                                      มาร์คจ่ายแล้ว
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </li>

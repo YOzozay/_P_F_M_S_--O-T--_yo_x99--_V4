@@ -1171,7 +1171,7 @@ button { font: inherit; }
 .payment-seq { font-weight: 600; white-space: nowrap; }
 .payment-date { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .payment-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.payment-action { grid-column: 1 / -1; justify-self: end; }
+.payment-action { grid-column: 1 / -1; justify-self: end; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 
 .modal-backdrop {
   position: fixed;
@@ -1318,7 +1318,7 @@ button { font: inherit; }
   .backup-csv-grid { grid-template-columns: repeat(3, 1fr); }
   .due-row { grid-template-columns: 1fr auto auto; }
   .due-row .btn-sm { grid-column: auto; }
-  .payment-row { grid-template-columns: 110px 1fr 120px 110px; padding: 9px 8px; }
+  .payment-row { grid-template-columns: 110px 1fr 110px minmax(185px, auto); padding: 9px 8px; }
   .payment-action { grid-column: auto; }
 }
 

@@ -34,10 +34,44 @@ export function diffYmdDays(fromYmd: string, toYmd: string): number {
   return Math.round((toMs - fromMs) / 86_400_000)
 }
 
+export function isInstallmentPaid(
+  payment: Pick<InstallmentPayment, 'transaction_id' | 'paid_on'>,
+): boolean {
+  return payment.transaction_id !== null || (payment.paid_on ?? null) !== null
+}
+
+/** คำนวณวันครบกำหนดของงวดที่ seq (1-based) ให้ตรงกับ Postgres make_interval(months => n - 1) */
+export function computePaymentDueDate(firstDueYmd: string, seq: number): string {
+  const [y, m, d] = firstDueYmd.split('-').map(Number)
+  const totalMonths = y * 12 + (m - 1) + (seq - 1)
+  const targetYear = Math.floor(totalMonths / 12)
+  const targetMonthIndex = totalMonths % 12
+  const lastDay = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate()
+  const day = Math.min(d, lastDay)
+  return `${targetYear}-${String(targetMonthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/** นับจำนวนงวดที่มีวันครบกำหนดก่อนวัน cutoffYmd (ใช้แนะนำจำนวนงวดจ่ายย้อนหลัง) */
+export function countInitialPaidMonthsBefore(
+  firstDueYmd: string,
+  months: number,
+  cutoffYmd: string,
+): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDueYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(cutoffYmd)) return 0
+  if (!Number.isInteger(months) || months < 1) return 0
+  let count = 0
+  for (let seq = 1; seq <= months; seq++) {
+    if (computePaymentDueDate(firstDueYmd, seq) < cutoffYmd) count++
+    else break
+  }
+  return count
+}
+
 export interface PlanSummary {
   plan: InstallmentPlan
   payments: InstallmentPayment[]
   paidCount: number
+  retroactiveCount: number
   remainingCount: number
   paidAmount: number
   remainingAmount: number
@@ -59,14 +93,16 @@ export function summarizePlan(
   let remainingSatang = 0
   let overdueSatang = 0
   let paidCount = 0
+  let retroactiveCount = 0
   let remainingCount = 0
   let overdueCount = 0
   let nextDue: InstallmentPayment | null = null
 
   for (const p of sorted) {
     const satang = toSatang(p.amount)
-    if (p.transaction_id !== null) {
+    if (isInstallmentPaid(p)) {
       paidCount++
+      if (p.transaction_id === null) retroactiveCount++
       paidSatang += satang
     } else {
       remainingCount++
@@ -84,6 +120,7 @@ export function summarizePlan(
     plan,
     payments: sorted,
     paidCount,
+    retroactiveCount,
     remainingCount,
     paidAmount: paidSatang / 100,
     remainingAmount: remainingSatang / 100,
@@ -111,7 +148,7 @@ export function collectDuePayments(
   const due: DuePaymentItem[] = []
   for (const { plan, payments } of summaries) {
     for (const payment of payments) {
-      if (payment.transaction_id !== null) continue
+      if (isInstallmentPaid(payment)) continue
       const daysDelta = diffYmdDays(todayYmd, payment.due_date)
       if (daysDelta < 0) {
         due.push({ plan, payment, status: 'overdue', daysDelta })

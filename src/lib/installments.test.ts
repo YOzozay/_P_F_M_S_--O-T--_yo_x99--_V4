@@ -2,7 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   collectDuePayments,
+  computePaymentDueDate,
+  countInitialPaidMonthsBefore,
   diffYmdDays,
+  isInstallmentPaid,
   previewInstallmentSchedule,
   summarizeAllPlans,
   summarizePlan,
@@ -119,4 +122,59 @@ test('collectDuePayments และ summarizeAllPlans แยกงวดค้า
   assert.equal(all.dueSoonCount, 1)
   assert.equal(all.dueSoonAmount, 2000)
   assert.equal(diffYmdDays('2026-12-06', '2026-12-06'), 0)
+})
+
+test('บันทึกงวดย้อนหลัง (paid_on) และ countInitialPaidMonthsBefore คำนวณตรงกับรอบวันที่', () => {
+  assert.equal(computePaymentDueDate('2024-01-20', 1), '2024-01-20')
+  assert.equal(computePaymentDueDate('2024-01-20', 35), '2026-11-20')
+  assert.equal(computePaymentDueDate('2024-01-20', 36), '2026-12-20')
+  // วันสิ้นเดือน 31 ม.ค. -> ก.พ. (ปีอธิกสุรทินและปีปกติ)
+  assert.equal(computePaymentDueDate('2024-01-31', 2), '2024-02-29')
+  assert.equal(computePaymentDueDate('2025-01-31', 2), '2025-02-28')
+
+  assert.equal(countInitialPaidMonthsBefore('2024-01-20', 84, '2026-12-07'), 35)
+  assert.equal(countInitialPaidMonthsBefore('2026-12-31', 10, '2026-12-07'), 0)
+
+  assert.equal(
+    isInstallmentPaid({ transaction_id: null, paid_on: '2024-01-20' }),
+    true,
+  )
+  assert.equal(
+    isInstallmentPaid({ transaction_id: null, paid_on: null }),
+    false,
+  )
+
+  const plan: InstallmentPlan = {
+    id: 'car',
+    user_id: 'u1',
+    title: 'กสิกรไทย ลีสซิ่ง',
+    total_amount: 1026480,
+    months: 84,
+    first_due: '2024-01-20',
+    initial_paid_months: 35,
+  }
+  const payments: InstallmentPayment[] = Array.from({ length: 84 }, (_, idx) => {
+    const seq = idx + 1
+    const due_date = computePaymentDueDate('2024-01-20', seq)
+    return {
+      id: `p-${seq}`,
+      plan_id: 'car',
+      seq,
+      due_date,
+      amount: 12220,
+      transaction_id: null,
+      paid_on: seq <= 35 ? due_date : null,
+    }
+  })
+
+  const s = summarizePlan(plan, payments, '2026-12-07')
+  assert.equal(s.paidCount, 35)
+  assert.equal(s.retroactiveCount, 35)
+  assert.equal(s.remainingCount, 49)
+  assert.equal(s.paidAmount, 427700)
+  assert.equal(s.remainingAmount, 598780)
+  assert.equal(s.overdueCount, 0)
+  assert.equal(s.nextDue?.seq, 36)
+  assert.equal(s.nextDue?.due_date, '2026-12-20')
+  assert.equal(collectDuePayments([s], '2026-12-07', 14).length, 1)
 })

@@ -87,7 +87,7 @@ export function installmentsToCsv(
         plan.months,
         p.due_date,
         Number(p.amount).toFixed(2),
-        p.transaction_id ? 'จ่ายแล้ว' : 'รอชำระ',
+        p.transaction_id ? 'จ่ายแล้ว' : p.paid_on ? 'จ่ายแล้ว (ย้อนหลัง)' : 'รอชำระ',
       ])
     }
   }
