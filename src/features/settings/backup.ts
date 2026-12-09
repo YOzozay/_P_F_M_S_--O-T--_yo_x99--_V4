@@ -61,7 +61,7 @@ async function listAllTransactionsForBooks(bookIds: string[]): Promise<(Transact
 }
 
 export async function fetchFullBackup(userId: string, userEmail: string): Promise<FullBackupPayload> {
-  const [profile, books, otSettings, salaryHistory, otEntries, workDays, instData] = await Promise.all([
+  const [profile, books, otSettings, salaryHistory, otEntries, workDays, instData, recData] = await Promise.all([
     supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
     sharingApi.listBooks(userId),
     otApi.getOtSettings(userId),
@@ -69,6 +69,7 @@ export async function fetchFullBackup(userId: string, userEmail: string): Promis
     otApi.listOtEntries(userId),
     otApi.listWorkDays(userId),
     instApi.listPlansWithPayments(userId),
+    instApi.listRecurringWithSettlements(userId),
   ])
 
   const profileRow = unwrap(profile) as { display_name: string | null } | null
@@ -79,6 +80,7 @@ export async function fetchFullBackup(userId: string, userEmail: string): Promis
   ])
 
   const installmentPayments = Object.values(instData.paymentsByPlan).flat()
+  const recurringSettlements = Object.values(recData.settlementsByPlan).flat()
 
   return {
     version: 1,
@@ -97,5 +99,7 @@ export async function fetchFullBackup(userId: string, userEmail: string): Promis
     work_days: workDays,
     installment_plans: instData.plans,
     installment_payments: installmentPayments,
+    recurring_obligations: recData.plans,
+    recurring_settlements: recurringSettlements,
   }
 }

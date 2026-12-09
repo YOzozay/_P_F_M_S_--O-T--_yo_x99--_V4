@@ -103,6 +103,10 @@ export interface InstallmentPlan {
   months: number
   first_due: string // YYYY-MM-DD
   initial_paid_months?: number
+  is_variable?: boolean
+  principal_remaining?: number | null
+  mrr_rate?: number | null
+  rate_formula?: string | null
 }
 
 export interface InstallmentPayment {
@@ -113,4 +117,26 @@ export interface InstallmentPayment {
   amount: number
   transaction_id: string | null
   paid_on?: string | null // YYYY-MM-DD เมื่อบันทึกจ่ายย้อนหลัง (ไม่ได้ลงรายจ่ายในสมุด)
+}
+
+export interface RecurringObligation {
+  id: string
+  user_id: string
+  title: string
+  monthly_amount: number
+  due_day: number // 1..31
+  start_month: string // YYYY-MM
+  principal_remaining: number | null
+  mrr_rate: number | null
+  rate_formula: string | null
+  is_active: boolean
+}
+
+export interface RecurringSettlement {
+  id: string
+  recurring_id: string
+  cycle_month: string // YYYY-MM
+  amount: number
+  transaction_id: string | null
+  paid_on?: string | null // YYYY-MM-DD
 }

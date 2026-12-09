@@ -83,7 +83,7 @@ export function DatePickerField({
       leftSectionPointerEvents="none"
       presets={[{ value: todayBangkok(), label: 'วันนี้' }]}
       disabled={disabled}
-      required={required}
+      withAsterisk={required}
       popoverProps={{ withinPortal: true }}
     />
   )

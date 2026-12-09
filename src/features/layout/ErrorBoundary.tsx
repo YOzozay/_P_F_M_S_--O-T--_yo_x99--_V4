@@ -4,6 +4,8 @@ interface Props {
   children: ReactNode
   resetKey?: string
   onReset?: () => void
+  fullPage?: boolean
+  onSignOut?: () => void
 }
 
 interface State {
@@ -29,9 +31,9 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children
-    return (
-      <section className="card placeholder-card" role="alert">
-        <span className="badge">เกิดข้อผิดพลาด</span>
+    const card = (
+      <section className="card placeholder-card" role="alert" style={{ textAlign: 'left' }}>
+        <span className="badge expense">เกิดข้อผิดพลาด</span>
         <h2>ไม่สามารถแสดงหน้านี้ได้</h2>
         <p className="error-banner">{this.state.error.message || 'Unknown error'}</p>
         <div className="row wrap">
@@ -52,8 +54,18 @@ export default class ErrorBoundary extends Component<Props, State> {
           >
             รีเฟรชหน้าเว็บ
           </button>
+          {this.props.onSignOut && (
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={this.props.onSignOut}
+            >
+              ออกจากระบบ
+            </button>
+          )}
         </div>
       </section>
     )
+    return this.props.fullPage ? <main className="status-page">{card}</main> : card
   }
 }

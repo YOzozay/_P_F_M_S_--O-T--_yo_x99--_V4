@@ -7,6 +7,7 @@ import {
   type ParserCategory,
   type ParserInstallmentPlan,
   type ParserOtSettings,
+  type ParserRecurringPlan,
 } from '../_shared/chatParser.ts'
 import {
   handleTelegramRequest,
@@ -16,6 +17,19 @@ import {
   type ChatLinkRow,
   type TelegramReplyOptions,
 } from './handler.ts'
+
+function recurringDueDateForMonth(month: string, dueDay: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const clamped = Math.min(Math.max(1, Math.trunc(dueDay)), lastDay)
+  return `${y}-${String(m).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`
+}
+
+function addMonthsYm(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const total = y * 12 + (m - 1) + delta
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+}
 
 async function callTelegram(botToken: string, method: string, body: Record<string, unknown>) {
   const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
@@ -220,6 +234,61 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
       }))
     },
 
+    async listRecurringForParser(userId): Promise<ParserRecurringPlan[]> {
+      const { data: plans, error } = await admin
+        .from('recurring_obligations')
+        .select('id,title,monthly_amount,due_day,start_month')
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .order('created_at')
+      if (error) throw new Error(error.message)
+      const list = (plans ?? []) as {
+        id: string
+        title: string
+        monthly_amount: number
+        due_day: number
+        start_month: string
+      }[]
+      if (list.length === 0) return []
+
+      const { data: rows, error: sErr } = await admin
+        .from('recurring_settlements')
+        .select('recurring_id,cycle_month,transaction_id,paid_on')
+        .in('recurring_id', list.map((p) => p.id))
+      if (sErr) throw new Error(sErr.message)
+
+      const settledByPlan = new Map<string, Set<string>>()
+      for (const r of (rows ?? []) as {
+        recurring_id: string
+        cycle_month: string
+        transaction_id: string | null
+        paid_on: string | null
+      }[]) {
+        if (r.transaction_id === null && r.paid_on === null) continue
+        if (!settledByPlan.has(r.recurring_id)) settledByPlan.set(r.recurring_id, new Set())
+        settledByPlan.get(r.recurring_id)!.add(r.cycle_month)
+      }
+
+      return list.map((p) => {
+        const settled = settledByPlan.get(p.id) ?? new Set<string>()
+        let cursor = p.start_month
+        for (let guard = 0; guard < 1200; guard++) {
+          if (!settled.has(cursor)) break
+          cursor = addMonthsYm(cursor, 1)
+        }
+        return {
+          id: p.id,
+          title: p.title,
+          monthly_amount: Number(p.monthly_amount),
+          due_day: p.due_day,
+          nextDue: {
+            cycle_month: cursor,
+            due_date: recurringDueDateForMonth(cursor, p.due_day),
+          },
+        }
+      })
+    },
+
     async createDraft(userId, payload, expiresAtIso) {
       const { data, error } = await admin
         .from('chat_drafts')
@@ -346,6 +415,78 @@ function createSupabaseStore(admin: SupabaseClient, botToken: string): BotStore 
         return 'already_paid'
       }
       return { txId, summary: `${note} (฿${Number(r.amount).toFixed(2)})` }
+    },
+
+    async payRecurringForUser(userId, input) {
+      const { data: planRow, error } = await admin
+        .from('recurring_obligations')
+        .select('id,user_id,title,start_month')
+        .eq('id', input.recurring_id)
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (error) throw new Error(error.message)
+      if (!planRow) return 'not_found'
+      const plan = planRow as { id: string; user_id: string; title: string; start_month: string }
+      if (input.cycle_month < plan.start_month) return 'not_found'
+
+      const { data: existing, error: exErr } = await admin
+        .from('recurring_settlements')
+        .select('id,transaction_id,paid_on')
+        .eq('recurring_id', plan.id)
+        .eq('cycle_month', input.cycle_month)
+        .maybeSingle()
+      if (exErr) throw new Error(exErr.message)
+      const ex = existing as { id: string; transaction_id: string | null; paid_on: string | null } | null
+      if (ex && (ex.transaction_id !== null || ex.paid_on !== null)) return 'already_paid'
+
+      const note = `${plan.title} (${input.cycle_month})`
+      const { data: tx, error: txErr } = await admin
+        .from('transactions')
+        .insert({
+          book_id: input.book_id,
+          created_by: userId,
+          kind: 'expense',
+          category_id: null,
+          amount: input.amount,
+          occurred_on: input.paid_on,
+          note,
+        })
+        .select('id')
+        .single()
+      if (txErr) throw new Error(txErr.message)
+      const txId = (tx as { id: string }).id
+
+      if (ex) {
+        const { data: linked, error: upErr } = await admin
+          .from('recurring_settlements')
+          .update({ amount: input.amount, transaction_id: txId, paid_on: null })
+          .eq('id', ex.id)
+          .is('transaction_id', null)
+          .is('paid_on', null)
+          .select('id')
+          .maybeSingle()
+        if (upErr || !linked) {
+          await admin.from('transactions').delete().eq('id', txId)
+          if (upErr) throw new Error(upErr.message)
+          return 'already_paid'
+        }
+      } else {
+        const { error: insErr } = await admin
+          .from('recurring_settlements')
+          .insert({
+            recurring_id: plan.id,
+            cycle_month: input.cycle_month,
+            amount: input.amount,
+            transaction_id: txId,
+          })
+        if (insErr) {
+          await admin.from('transactions').delete().eq('id', txId)
+          if (insErr.code === '23505') return 'already_paid'
+          throw new Error(insErr.message)
+        }
+      }
+
+      return { txId, summary: `${note} (฿${Number(input.amount).toFixed(2)})` }
     },
 
     async createBotLog(userId, kind, targetIds, summary) {

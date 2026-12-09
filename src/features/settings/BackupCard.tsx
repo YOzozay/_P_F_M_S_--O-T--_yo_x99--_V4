@@ -4,10 +4,11 @@ import {
   downloadTextFile,
   formatBackupJson,
   installmentsToCsv,
+  recurringToCsv,
   transactionsToCsv,
 } from '../../lib/export'
 import { otEntriesToCsv } from '../../lib/ot'
-import type { InstallmentPayment } from '../../lib/types'
+import type { InstallmentPayment, RecurringSettlement } from '../../lib/types'
 import { fetchFullBackup } from './backup'
 
 interface Props {
@@ -16,11 +17,11 @@ interface Props {
 }
 
 export default function BackupCard({ userId, userEmail }: Props) {
-  const [busy, setBusy] = useState<'json' | 'tx' | 'ot' | 'inst' | null>(null)
+  const [busy, setBusy] = useState<'json' | 'tx' | 'ot' | 'inst' | 'rec' | null>(null)
   const [error, setError] = useState('')
   const [doneMsg, setDoneMsg] = useState('')
 
-  async function exportData(mode: 'json' | 'tx' | 'ot' | 'inst') {
+  async function exportData(mode: 'json' | 'tx' | 'ot' | 'inst' | 'rec') {
     setBusy(mode)
     setError('')
     setDoneMsg('')
@@ -35,7 +36,7 @@ export default function BackupCard({ userId, userEmail }: Props) {
           'application/json;charset=utf-8',
         )
         setDoneMsg(
-          `สำรอง JSON แล้ว (${data.transactions.length} รายรับจ่าย · ${data.ot_entries.length} OT · ${data.installment_plans.length} แผนผ่อน)`,
+          `สำรอง JSON แล้ว (${data.transactions.length} รายรับจ่าย · ${data.ot_entries.length} OT · ${data.installment_plans.length} แผนผ่อน · ${data.recurring_obligations?.length ?? 0} รายการประจำ)`,
         )
       } else if (mode === 'tx') {
         downloadTextFile(
@@ -52,7 +53,7 @@ export default function BackupCard({ userId, userEmail }: Props) {
           'text/csv;charset=utf-8',
         )
         setDoneMsg(`ส่งออกรายการ OT ${data.ot_entries.length} รายการเป็น CSV แล้ว`)
-      } else {
+      } else if (mode === 'inst') {
         const byPlan: Record<string, InstallmentPayment[]> = {}
         for (const p of data.installment_plans) byPlan[p.id] = []
         for (const pay of data.installment_payments) {
@@ -64,6 +65,20 @@ export default function BackupCard({ userId, userEmail }: Props) {
           'text/csv;charset=utf-8',
         )
         setDoneMsg(`ส่งออกตารางผ่อนชำระ ${data.installment_payments.length} งวดเป็น CSV แล้ว`)
+      } else {
+        const recPlans = data.recurring_obligations ?? []
+        const recSettlements = data.recurring_settlements ?? []
+        const byRec: Record<string, RecurringSettlement[]> = {}
+        for (const p of recPlans) byRec[p.id] = []
+        for (const row of recSettlements) {
+          byRec[row.recurring_id]?.push(row)
+        }
+        downloadTextFile(
+          `recurring-all-${stamp}.csv`,
+          recurringToCsv(recPlans, byRec),
+          'text/csv;charset=utf-8',
+        )
+        setDoneMsg(`ส่งออกบิลประจำ/ไม่มีกำหนด ${recPlans.length} รายการเป็น CSV แล้ว`)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -118,8 +133,20 @@ export default function BackupCard({ userId, userEmail }: Props) {
           >
             {busy === 'inst' ? 'กำลังส่งออก…' : 'CSV ตารางผ่อนทั้งหมด'}
           </button>
+          <button
+            type="button"
+            className="btn-outline btn-sm"
+            disabled={busy !== null}
+            onClick={() => void exportData('rec')}
+          >
+            {busy === 'rec' ? 'กำลังส่งออก…' : 'CSV บิลประจำ / ไม่มีกำหนด'}
+          </button>
         </div>
       </div>
+
+      <p className="info-hint">
+        คำเตือนความเป็นส่วนตัว: ไฟล์สำรอง JSON และ CSV ไม่ได้เข้ารหัส และรวมข้อมูลเงินเดือน OT รวมถึงรายการในสมุดที่แชร์กับสมาชิกคนอื่น กรุณาเก็บไว้ในที่ปลอดภัยและหลีกเลี่ยงการอัปโหลดหรือส่งต่อในที่สาธารณะ
+      </p>
 
       {error && <p className="error-banner" role="alert">ส่งออกไม่สำเร็จ: {error}</p>}
       {doneMsg && <p className="success-banner" role="status">{doneMsg}</p>}

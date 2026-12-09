@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { formatInviteError, PENDING_INVITE_STORAGE_KEY } from '../../lib/sharing'
 import { supabase } from '../../lib/supabase'
-import DashboardPage from '../dashboard/DashboardPage'
-import InstallmentsPage from '../installments/InstallmentsPage'
-import Ledger from '../ledger/Ledger'
-import OtPage from '../ot/OtPage'
-import SettingsPage from '../settings/SettingsPage'
 import { acceptInvite } from '../sharing/api'
 import BottomNav from './BottomNav'
 import ErrorBoundary from './ErrorBoundary'
 import { NAV_ITEMS, type TabId } from './nav'
 import Sidebar from './Sidebar'
 import ThemeToggle from './ThemeToggle'
+
+const DashboardPage = lazy(() => import('../dashboard/DashboardPage'))
+const InstallmentsPage = lazy(() => import('../installments/InstallmentsPage'))
+const Ledger = lazy(() => import('../ledger/Ledger'))
+const OtPage = lazy(() => import('../ot/OtPage'))
+const SettingsPage = lazy(() => import('../settings/SettingsPage'))
 
 // กัน React StrictMode ยิง accept_invite ซ้ำ (เพราะคำเชิญถูกลบหลังใช้ครั้งแรก)
 const inflightInvites = new Map<string, Promise<string>>()
@@ -35,14 +36,35 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
   const [activeBookId, setActiveBookId] = useState('')
   const [booksVersion, setBooksVersion] = useState(0)
   const [inviteStatus, setInviteStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const [signOutError, setSignOutError] = useState('')
+  const onInviteHandledRef = useRef(onInviteHandled)
+  onInviteHandledRef.current = onInviteHandled
+
   const current = NAV_ITEMS.find((item) => item.id === tab)!
   const email = user.email ?? ''
-  const signOut = () => { void supabase.auth.signOut() }
+  const signOut = async () => {
+    if (signingOut) return
+    setSignOutError('')
+    setSigningOut(true)
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) setSignOutError(error.message)
+    } catch (err) {
+      setSignOutError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   useEffect(() => {
     if (!pendingInviteId) return
     let active = true
-    localStorage.removeItem(PENDING_INVITE_STORAGE_KEY)
+    try {
+      localStorage.removeItem(PENDING_INVITE_STORAGE_KEY)
+    } catch {
+      /* ignore storage errors */
+    }
     if (window.location.pathname.startsWith('/invite/')) {
       window.history.replaceState({}, '', '/')
     }
@@ -54,21 +76,21 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
         setBooksVersion((v) => v + 1)
         setTab('ledger')
         setInviteStatus({ kind: 'ok', text: 'ตอบรับคำเชิญและเปิดสมุดบัญชีที่แชร์เรียบร้อยแล้ว' })
-        onInviteHandled()
+        onInviteHandledRef.current()
       })
       .catch((e) => {
         if (!active) return
         const msg = e instanceof Error ? e.message : String(e)
         setInviteStatus({ kind: 'err', text: formatInviteError(msg, email) })
-        onInviteHandled()
+        onInviteHandledRef.current()
       })
     return () => { active = false }
-  }, [pendingInviteId, email, onInviteHandled])
+  }, [pendingInviteId, email])
 
   return (
     <div className="app-shell">
       <div className="sidebar-wrap">
-        <Sidebar active={tab} onSelect={setTab} email={email} onSignOut={signOut} />
+        <Sidebar active={tab} onSelect={setTab} email={email} onSignOut={signOut} signingOut={signingOut} />
       </div>
 
       <div className="content-col">
@@ -85,13 +107,35 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
 
           <div className="topbar-actions">
             <ThemeToggle />
-            <button type="button" className="btn-outline mobile-only" onClick={signOut}>
-              ออกจากระบบ
+            <button
+              type="button"
+              className="btn-outline mobile-only"
+              onClick={signOut}
+              disabled={signingOut}
+            >
+              {signingOut ? 'กำลังออก…' : 'ออกจากระบบ'}
             </button>
           </div>
         </header>
 
         <main className="app-main">
+          {signOutError && (
+            <div
+              className="error-banner"
+              role="alert"
+              style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+            >
+              <span>ออกจากระบบไม่สำเร็จ: {signOutError}</span>
+              <button
+                type="button"
+                className="btn-link"
+                aria-label="ปิดข้อความแจ้งเตือนออกจากระบบ"
+                onClick={() => setSignOutError('')}
+              >
+                ปิด
+              </button>
+            </div>
+          )}
           {inviteStatus && (
             <div
               className={inviteStatus.kind === 'ok' ? 'success-banner' : 'error-banner'}
@@ -99,47 +143,56 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
               style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
             >
               <span>{inviteStatus.text}</span>
-              <button type="button" className="btn-link" onClick={() => setInviteStatus(null)}>ปิด</button>
+              <button
+                type="button"
+                className="btn-link"
+                aria-label="ปิดข้อความแจ้งเตือนคำเชิญ"
+                onClick={() => setInviteStatus(null)}
+              >
+                ปิด
+              </button>
             </div>
           )}
 
           <ErrorBoundary resetKey={tab} onReset={() => setTab('dashboard')}>
-            {tab === 'dashboard' ? (
-              <DashboardPage
-                user={user}
-                activeBookId={activeBookId}
-                booksVersion={booksVersion}
-                onSelectBook={setActiveBookId}
-                onNavigate={setTab}
-              />
-            ) : tab === 'ledger' ? (
-              <Ledger
-                user={user}
-                activeBookId={activeBookId}
-                booksVersion={booksVersion}
-                onSelectBook={setActiveBookId}
-                onBooksChanged={() => setBooksVersion((v) => v + 1)}
-                onOpenSharing={() => setTab('settings')}
-              />
-            ) : tab === 'ot' ? (
-              <OtPage user={user} onOpenSettings={() => setTab('settings')} />
-            ) : tab === 'installments' ? (
-              <InstallmentsPage user={user} />
-            ) : (
-              <SettingsPage
-                userId={user.id}
-                userEmail={email}
-                activeBookId={activeBookId}
-                booksVersion={booksVersion}
-                onSelectBook={setActiveBookId}
-                onOpenLedgerBook={(id) => {
-                  setActiveBookId(id)
-                  setTab('ledger')
-                }}
-                onBooksChanged={() => setBooksVersion((v) => v + 1)}
-                onGoToOt={() => setTab('ot')}
-              />
-            )}
+            <Suspense fallback={<div className="card empty-state" role="status"><p>กำลังโหลดหน้า…</p></div>}>
+              {tab === 'dashboard' ? (
+                <DashboardPage
+                  user={user}
+                  activeBookId={activeBookId}
+                  booksVersion={booksVersion}
+                  onSelectBook={setActiveBookId}
+                  onNavigate={setTab}
+                />
+              ) : tab === 'ledger' ? (
+                <Ledger
+                  user={user}
+                  activeBookId={activeBookId}
+                  booksVersion={booksVersion}
+                  onSelectBook={setActiveBookId}
+                  onBooksChanged={() => setBooksVersion((v) => v + 1)}
+                  onOpenSharing={() => setTab('settings')}
+                />
+              ) : tab === 'ot' ? (
+                <OtPage user={user} onOpenSettings={() => setTab('settings')} />
+              ) : tab === 'installments' ? (
+                <InstallmentsPage user={user} />
+              ) : (
+                <SettingsPage
+                  userId={user.id}
+                  userEmail={email}
+                  activeBookId={activeBookId}
+                  booksVersion={booksVersion}
+                  onSelectBook={setActiveBookId}
+                  onOpenLedgerBook={(id) => {
+                    setActiveBookId(id)
+                    setTab('ledger')
+                  }}
+                  onBooksChanged={() => setBooksVersion((v) => v + 1)}
+                  onGoToOt={() => setTab('ot')}
+                />
+              )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

@@ -7,6 +7,7 @@ import {
   type ParserCategory,
   type ParserInstallmentPlan,
   type ParserOtSettings,
+  type ParserRecurringPlan,
 } from '../_shared/chatParser.ts'
 
 export interface TelegramButton {
@@ -74,6 +75,7 @@ export interface BotStore {
     todayYmd: string,
   ) => Promise<{ allowanceDates: string[]; otMealDates: string[]; workDayDates: string[] }>
   listInstallmentsForParser: (userId: string) => Promise<ParserInstallmentPlan[]>
+  listRecurringForParser?: (userId: string) => Promise<ParserRecurringPlan[]>
 
   createDraft: (userId: string, payload: ChatDraftPayload, expiresAtIso: string) => Promise<string>
   getDraft: (draftId: string) => Promise<ChatDraftRow | null>
@@ -91,6 +93,13 @@ export interface BotStore {
   insertOtEntries: (userId: string, items: OtItemDraft[]) => Promise<string[]>
   payInstallmentForUser: (userId: string, input: {
     payment_id: string
+    book_id: string
+    paid_on: string
+  }) => Promise<{ txId: string; summary: string } | 'already_paid' | 'not_found'>
+  payRecurringForUser?: (userId: string, input: {
+    recurring_id: string
+    cycle_month: string
+    amount: number
     book_id: string
     paid_on: string
   }) => Promise<{ txId: string; summary: string } | 'already_paid' | 'not_found'>
@@ -139,7 +148,7 @@ function helpMessage(): string {
     '• รับ 30000 เงินเดือน',
     '• โอที 2 ชม / โอที 18:00-20:30',
     '• โอที หยุด 8 / โอที หยุด 10 (แยก 8+2 ชม. อัตโนมัติ)',
-    '• จ่ายงวด <ชื่อแผน>',
+    '• จ่ายงวด <ชื่อแผน> / จ่ายบิล <ชื่อบิล> [ยอด]',
     '• /today (สรุปวันนี้) · /book (เลือกสมุด) · /undo (ยกเลิกล่าสุดภายใน 24 ชม.)',
   ].join('\n')
 }
@@ -296,6 +305,34 @@ export async function handleTelegramRequest(
       return Response.json({ ok: true })
     }
 
+    if (payload.type === 'recurring_payment') {
+      const editable = await store.listEditableBooks(link.user_id)
+      if (!editable.some((b) => b.id === payload.book_id)) {
+        await store.sendMessage(providerChatId, 'คุณไม่มีสิทธิ์เขียนลงสมุดบัญชีนี้แล้วครับ')
+        return Response.json({ ok: true })
+      }
+      const paid = store.payRecurringForUser
+        ? await store.payRecurringForUser(link.user_id, {
+            recurring_id: payload.recurring_id,
+            cycle_month: payload.cycle_month,
+            amount: payload.amount,
+            book_id: payload.book_id,
+            paid_on: payload.paid_on,
+          })
+        : 'not_found'
+      if (paid === 'already_paid') {
+        await store.sendMessage(providerChatId, `รายการ "${payload.plan_title}" รอบ ${payload.cycle_month} ชำระไปแล้วก่อนหน้านี้ครับ`)
+        return Response.json({ ok: true })
+      }
+      if (paid === 'not_found') {
+        await store.sendMessage(providerChatId, 'ไม่พบรายการประจำนี้ในบัญชีของคุณครับ')
+        return Response.json({ ok: true })
+      }
+      await store.createBotLog(link.user_id, 'installment_payment', [paid.txId], paid.summary)
+      await store.sendMessage(providerChatId, `ชำระบิล/รอบประจำและลงรายจ่ายแล้ว ✅ ${paid.summary}`)
+      return Response.json({ ok: true })
+    }
+
     return Response.json({ ok: true })
   }
 
@@ -343,11 +380,12 @@ export async function handleTelegramRequest(
   if (!fresh) return Response.json({ ok: true, duplicate: true })
 
   const { defaultBook, editableBooks } = await resolveTargetBook(store, link.user_id, link.default_book_id)
-  const [categories, otSettings, otDates, installmentPlans] = await Promise.all([
+  const [categories, otSettings, otDates, installmentPlans, recurringPlans] = await Promise.all([
     defaultBook ? store.listCategories(defaultBook.id) : Promise.resolve([]),
     store.getOtSettings(link.user_id),
     store.getTodayAndCycleOtDates(link.user_id, today),
     store.listInstallmentsForParser(link.user_id),
+    store.listRecurringForParser ? store.listRecurringForParser(link.user_id) : Promise.resolve([]),
   ])
   const effectiveSalary = otSettings
     ? await store.getEffectiveSalary(link.user_id, Number(otSettings.monthly_salary), today)
@@ -364,6 +402,7 @@ export async function handleTelegramRequest(
     existingOtMealDates: otDates.otMealDates,
     workDayDates: otDates.workDayDates,
     installmentPlans,
+    recurringPlans,
   }
 
   const parsed = parseMessage(msg.text, ctx)

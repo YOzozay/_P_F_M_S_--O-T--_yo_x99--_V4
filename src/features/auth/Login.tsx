@@ -11,6 +11,7 @@ function callbackError() {
 
 export default function Login({ hasPendingInvite = false }: { hasPendingInvite?: boolean }) {
   const [error, setError] = useState(callbackError)
+  const [busy, setBusy] = useState(false)
   return (
     <main className="login-page">
       <div className="login-theme">
@@ -30,9 +31,19 @@ export default function Login({ hasPendingInvite = false }: { hasPendingInvite?:
         <button
           type="button"
           className="google-btn"
+          disabled={busy}
           onClick={async () => {
-            const { error } = await signIn()
-            if (error) setError(error.message)
+            if (busy) return
+            setError('')
+            setBusy(true)
+            try {
+              const { error } = await signIn()
+              if (error) setError(error.message)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err))
+            } finally {
+              setBusy(false)
+            }
           }}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -41,7 +52,7 @@ export default function Login({ hasPendingInvite = false }: { hasPendingInvite?:
             <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
             <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
           </svg>
-          เข้าสู่ระบบด้วย Google
+          {busy ? 'กำลังเชื่อมต่อไปยัง Google…' : 'เข้าสู่ระบบด้วย Google'}
         </button>
         {error && <p className="error-banner" role="alert">{error}</p>}
       </div>

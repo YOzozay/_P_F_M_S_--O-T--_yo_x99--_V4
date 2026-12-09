@@ -24,6 +24,7 @@ function makeMockStore(fixedNowIso = '2026-12-07T05:00:00.000Z') {
     transactions: [] as { id: string; user_id: string; book_id: string; amount: number; note: string | null }[],
     otEntries: [] as { id: string; user_id: string; hours: number }[],
     paidPayments: new Map<string, string>(),
+    paidRecurring: new Map<string, string>(),
     botLogs: [] as ChatBotLogRow[],
     messages: [] as { chatId: string; text: string; hasKeyboard: boolean }[],
     callbacks: [] as string[],
@@ -80,6 +81,17 @@ function makeMockStore(fixedNowIso = '2026-12-07T05:00:00.000Z') {
     async listInstallmentsForParser() {
       return []
     },
+    async listRecurringForParser() {
+      return [
+        {
+          id: 'rec-a',
+          title: 'ค่างวดบ้าน',
+          monthly_amount: 15500,
+          due_day: 25,
+          nextDue: { cycle_month: '2026-12', due_date: '2026-12-25' },
+        },
+      ]
+    },
     async createDraft(userId, payload: ChatDraftPayload, expiresAtIso: string) {
       const id = nextUuid(seq++)
       state.drafts.push({ id, user_id: userId, payload, expires_at: expiresAtIso })
@@ -115,6 +127,20 @@ function makeMockStore(fixedNowIso = '2026-12-07T05:00:00.000Z') {
       const txId = nextUuid(seq++)
       state.paidPayments.set(input.payment_id, txId)
       return { txId, summary: 'จ่ายงวด' }
+    },
+    async payRecurringForUser(userId, input) {
+      const key = `${input.recurring_id}:${input.cycle_month}`
+      if (state.paidRecurring.has(key)) return 'already_paid'
+      const id = nextUuid(seq++)
+      state.transactions.push({
+        id,
+        user_id: userId,
+        book_id: input.book_id,
+        amount: input.amount,
+        note: `${key}`,
+      })
+      state.paidRecurring.set(key, id)
+      return { txId: id, summary: `บิล ${input.cycle_month}` }
     },
     async createBotLog(userId, kind, targetIds, summary) {
       state.botLogs.push({
@@ -317,4 +343,31 @@ test('Telegram webhook: /link, duplicate update_id, expired draft, cross-user co
     store,
   )
   assert.equal(state.transactions.length, 1)
+
+  // 7. Recurring monthly bill with custom amount -> confirm -> /undo within 24h
+  await handleTelegramRequest(
+    webhookReq({ update_id: 18, message: { message_id: 6, chat: { id: 1001 }, text: 'จ่ายบิล ค่างวดบ้าน 15800' } }),
+    'top-secret',
+    store,
+  )
+  assert.equal(state.drafts.length, 1)
+  const recDraftId = state.drafts[0].id
+  await handleTelegramRequest(
+    webhookReq({
+      update_id: 19,
+      callback_query: { id: 'cb-rec', message: { message_id: 6, chat: { id: 1001 } }, data: `confirm:${recDraftId}` },
+    }),
+    'top-secret',
+    store,
+  )
+  assert.equal(state.transactions.length, 2)
+  assert.equal(state.transactions[1].amount, 15800)
+
+  await handleTelegramRequest(
+    webhookReq({ update_id: 20, message: { message_id: 7, chat: { id: 1001 }, text: '/undo' } }),
+    'top-secret',
+    store,
+  )
+  assert.equal(state.transactions.length, 1)
+  assert.equal(state.transactions[0].id, 'web-tx-1')
 })

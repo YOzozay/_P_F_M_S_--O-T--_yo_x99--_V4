@@ -1,3 +1,9 @@
+import {
+  summarizeMonthInstallments,
+  summarizeMonthRecurring,
+  type MonthInstallmentsSummary,
+  type MonthRecurringSummary,
+} from '../../lib/dashboard'
 import { todayBangkok } from '../../lib/date'
 import {
   collectDuePayments,
@@ -7,15 +13,14 @@ import {
   type DuePaymentItem,
   type PlanSummary,
 } from '../../lib/installments'
-import { summarize } from '../../lib/money'
+import { summarize, toSatang } from '../../lib/money'
+import { type PayrollSummary, type summarizeOt } from '../../lib/ot'
 import {
-  calculatePayrollSummary,
-  countTotalWorkedDays,
-  cycleDateRange,
-  cycleOfDate,
-  summarizeOt,
-  type PayrollSummary,
-} from '../../lib/ot'
+  collectRecurringDueItems,
+  summarizeRecurringPlan,
+  type RecurringCycleItem,
+  type RecurringSummary,
+} from '../../lib/recurring'
 import type {
   BookOption,
   Category,
@@ -24,7 +29,6 @@ import type {
   OtEntry,
   OtSettings,
   Transaction,
-  WorkDay,
 } from '../../lib/types'
 import * as instApi from '../installments/api'
 import * as ledgerApi from '../ledger/api'
@@ -35,6 +39,7 @@ export interface DashboardSnapshot {
   today: string
   books: BookOption[]
   activeBook: BookOption | null
+  isSharedBook: boolean
   editableBooks: BookOption[]
   categories: Category[]
   transactions: Transaction[]
@@ -48,8 +53,17 @@ export interface DashboardSnapshot {
   payrollSummary: PayrollSummary | null
   planSummaries: PlanSummary[]
   allInstallmentStats: AllPlansSummary
+  monthInstallments: MonthInstallmentsSummary
   duePayments: DuePaymentItem[]
-  nextUpcomingPayment: { plan: InstallmentPlan; payment: InstallmentPayment } | null
+  recurringSummaries: RecurringSummary[]
+  monthRecurring: MonthRecurringSummary
+  recurringDueItems: RecurringCycleItem[]
+  recurringDebtTotal: number
+  combinedRemainingDebt: number
+  nextUpcomingPayment:
+    | { kind: 'installment'; plan: InstallmentPlan; payment: InstallmentPayment; dueDate: string }
+    | { kind: 'recurring'; item: RecurringCycleItem; dueDate: string }
+    | null
 }
 
 export async function loadDashboard(
@@ -58,65 +72,68 @@ export async function loadDashboard(
   preferredBookId?: string,
 ): Promise<DashboardSnapshot> {
   const today = todayBangkok()
-  const [books, editableBooks, otSettings, salaryHistory, instData] = await Promise.all([
+  const [books, editableBooks, cycleSnapshot, instData, recData] = await Promise.all([
     sharingApi.listBooks(userId),
     instApi.listEditableBooks(userId),
-    otApi.getOtSettings(userId),
-    otApi.listSalaryHistory(userId),
+    otApi.loadCyclePayrollSnapshot(userId, month),
     instApi.listPlansWithPayments(userId),
+    instApi.listRecurringWithSettlements(userId),
   ])
 
   const activeBook =
     (preferredBookId ? books.find((b) => b.id === preferredBookId) : null) ?? books[0] ?? null
 
-  const [categories, transactions] = activeBook
+  const [categories, transactions, members] = activeBook
     ? await Promise.all([
         ledgerApi.listCategories(activeBook.id),
         ledgerApi.listTransactions(activeBook.id, month),
+        sharingApi.listBookMembers(activeBook.id),
       ])
-    : [[], []]
+    : [[], [], []]
 
+  const isSharedBook = Boolean(activeBook) && (members.length > 1 || activeBook.role !== 'owner')
   const ledgerSummary = summarize(transactions)
-
-  let otCycle = ''
-  let otRange: { from: string; to: string } | null = null
-  let otEntries: OtEntry[] = []
-  let otWorkedDays = 0
-  let otSummary: ReturnType<typeof summarizeOt> | null = null
-  let payrollSummary: PayrollSummary | null = null
-
-  if (otSettings) {
-    otCycle = cycleOfDate(today, otSettings.cutoff_day)
-    const range = cycleDateRange(otCycle, otSettings.cutoff_day)
-    otRange = { from: range.from, to: range.to }
-    let workDays: WorkDay[] = []
-    ;[otEntries, workDays] = await Promise.all([
-      otApi.listOtEntries(userId, range),
-      otApi.listWorkDays(userId, { from: range.from, to: range.to }),
-    ])
-    otSummary = summarizeOt(otEntries)
-    otWorkedDays = countTotalWorkedDays(otEntries, workDays)
-    payrollSummary = calculatePayrollSummary({
-      settings: otSettings,
-      entries: otEntries,
-      cycleEndDate: range.to,
-      salaryHistory,
-      workDays,
-      daysMode: 'logged',
-    })
-  }
 
   const planSummaries = instData.plans.map((plan) =>
     summarizePlan(plan, instData.paymentsByPlan[plan.id] ?? [], today),
   )
   const allInstallmentStats = summarizeAllPlans(planSummaries, today, 14)
+  const monthInstallments = summarizeMonthInstallments(planSummaries, month, today)
   const duePayments = collectDuePayments(planSummaries, today, 14)
 
-  let nextUpcomingPayment: { plan: InstallmentPlan; payment: InstallmentPayment } | null = null
+  const recurringSummaries = recData.plans.map((plan) =>
+    summarizeRecurringPlan(plan, recData.settlementsByPlan[plan.id] ?? [], today, 14),
+  )
+  const monthRecurring = summarizeMonthRecurring(recurringSummaries, month, today)
+  const recurringDueItems = collectRecurringDueItems(recurringSummaries, today, 14)
+  const recurringDebtSatang = recurringSummaries.reduce(
+    (sum, s) => sum + toSatang(s.effectiveDebt),
+    0,
+  )
+  const recurringDebtTotal = recurringDebtSatang / 100
+  const combinedRemainingDebt =
+    (toSatang(allInstallmentStats.totalRemainingAmount) + recurringDebtSatang) / 100
+
+  let nextUpcomingPayment: DashboardSnapshot['nextUpcomingPayment'] = null
   for (const s of planSummaries) {
     if (!s.nextDue) continue
-    if (!nextUpcomingPayment || s.nextDue.due_date < nextUpcomingPayment.payment.due_date) {
-      nextUpcomingPayment = { plan: s.plan, payment: s.nextDue }
+    if (!nextUpcomingPayment || s.nextDue.due_date < nextUpcomingPayment.dueDate) {
+      nextUpcomingPayment = {
+        kind: 'installment',
+        plan: s.plan,
+        payment: s.nextDue,
+        dueDate: s.nextDue.due_date,
+      }
+    }
+  }
+  for (const s of recurringSummaries) {
+    if (!s.nextDue) continue
+    if (!nextUpcomingPayment || s.nextDue.dueDate < nextUpcomingPayment.dueDate) {
+      nextUpcomingPayment = {
+        kind: 'recurring',
+        item: s.nextDue,
+        dueDate: s.nextDue.dueDate,
+      }
     }
   }
 
@@ -124,20 +141,27 @@ export async function loadDashboard(
     today,
     books,
     activeBook,
+    isSharedBook,
     editableBooks,
     categories,
     transactions,
     ledgerSummary,
-    otSettings,
-    otCycle,
-    otRange,
-    otEntries,
-    otSummary,
-    otWorkedDays,
-    payrollSummary,
+    otSettings: cycleSnapshot.settings,
+    otCycle: cycleSnapshot.cycle,
+    otRange: cycleSnapshot.range,
+    otEntries: cycleSnapshot.entries,
+    otSummary: cycleSnapshot.otSummary,
+    otWorkedDays: cycleSnapshot.workedDays,
+    payrollSummary: cycleSnapshot.payroll,
     planSummaries,
     allInstallmentStats,
+    monthInstallments,
     duePayments,
+    recurringSummaries,
+    monthRecurring,
+    recurringDueItems,
+    recurringDebtTotal,
+    combinedRemainingDebt,
     nextUpcomingPayment,
   }
 }

@@ -75,11 +75,41 @@ export interface PlanSummary {
   remainingCount: number
   paidAmount: number
   remainingAmount: number
+  effectiveRemainingDebt: number
+  hasPrincipalOverride: boolean
   nextDue: InstallmentPayment | null
   overdueCount: number
   overdueAmount: number
   progressPct: number
   isCompleted: boolean
+}
+
+export function parseNonNegativeAmount(raw: string): number | null {
+  const cleaned = raw.trim().replace(/,/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num < 0) return null
+  return Math.round(num * 100) / 100
+}
+
+export function parseInterestRate(raw: string): number | null {
+  const cleaned = raw.trim().replace(/%$/, '').trim()
+  if (!/^\d+(\.\d{1,3})?$/.test(cleaned)) return null
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num < 0 || num > 100) return null
+  return Math.round(num * 1000) / 1000
+}
+
+export function countUnpaidInRange(
+  payments: Pick<InstallmentPayment, 'seq' | 'transaction_id' | 'paid_on'>[],
+  fromSeq: number,
+  toSeq: number,
+): number {
+  let count = 0
+  for (const p of payments) {
+    if (!isInstallmentPaid(p) && p.seq >= fromSeq && p.seq <= toSeq) count++
+  }
+  return count
 }
 
 /** สรุปยอดคงเหลือ งวดที่เหลือ และวันครบกำหนดถัดไปของแผนผ่อน 1 แผน (คำนวณเป็นสตางค์) */
@@ -116,6 +146,15 @@ export function summarizePlan(
   }
 
   const totalCount = sorted.length
+  const remainingAmount = remainingSatang / 100
+  const isCompleted = totalCount > 0 && remainingCount === 0
+  const hasPrincipalOverride = !isCompleted && plan.principal_remaining != null
+  const effectiveRemainingDebt = isCompleted
+    ? 0
+    : hasPrincipalOverride
+      ? toSatang(plan.principal_remaining!) / 100
+      : remainingAmount
+
   return {
     plan,
     payments: sorted,
@@ -123,12 +162,14 @@ export function summarizePlan(
     retroactiveCount,
     remainingCount,
     paidAmount: paidSatang / 100,
-    remainingAmount: remainingSatang / 100,
+    remainingAmount,
+    effectiveRemainingDebt,
+    hasPrincipalOverride,
     nextDue,
     overdueCount,
     overdueAmount: overdueSatang / 100,
     progressPct: totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0,
-    isCompleted: totalCount > 0 && remainingCount === 0,
+    isCompleted,
   }
 }
 
@@ -167,6 +208,7 @@ export function collectDuePayments(
 
 export interface AllPlansSummary {
   totalRemainingAmount: number
+  principalOverrideCount: number
   activeCount: number
   completedCount: number
   overdueCount: number
@@ -181,11 +223,13 @@ export function summarizeAllPlans(
   withinDays = 7,
 ): AllPlansSummary {
   let remainingSatang = 0
+  let principalOverrideCount = 0
   let activeCount = 0
   let completedCount = 0
 
   for (const s of summaries) {
-    remainingSatang += toSatang(s.remainingAmount)
+    remainingSatang += toSatang(s.effectiveRemainingDebt)
+    if (s.hasPrincipalOverride) principalOverrideCount++
     if (s.isCompleted) completedCount++
     else activeCount++
   }
@@ -208,6 +252,7 @@ export function summarizeAllPlans(
 
   return {
     totalRemainingAmount: remainingSatang / 100,
+    principalOverrideCount,
     activeCount,
     completedCount,
     overdueCount,

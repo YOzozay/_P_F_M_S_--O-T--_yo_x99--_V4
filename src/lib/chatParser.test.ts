@@ -47,6 +47,22 @@ function baseContext(overrides: Partial<ParseContext> = {}): ParseContext {
         nextDue: null,
       },
     ],
+    recurringPlans: [
+      {
+        id: 'rec1',
+        title: 'ค่างวดบ้าน',
+        monthly_amount: 15500,
+        due_day: 25,
+        nextDue: { cycle_month: '2026-12', due_date: '2026-12-25' },
+      },
+      {
+        id: 'rec2',
+        title: 'ค่าไฟฟ้า',
+        monthly_amount: 1500,
+        due_day: 15,
+        nextDue: { cycle_month: '2026-12', due_date: '2026-12-15' },
+      },
+    ],
     ...overrides,
   }
 }
@@ -148,6 +164,19 @@ test('parseMessage รองรับ จ่ายงวด คำสั่ง�
 
   const unknownPlan = parseMessage('จ่ายงวด รถไฟ', ctx)
   assert.equal(unknownPlan.kind, 'question')
+
+  const payHouse = parseMessage('จ่ายงวด ค่างวดบ้าน', ctx)
+  assert.equal(payHouse.kind, 'draft')
+  assert.equal(payHouse.payload.type, 'recurring_payment')
+  assert.equal(payHouse.payload.recurring_id, 'rec1')
+  assert.equal(payHouse.payload.cycle_month, '2026-12')
+  assert.equal(payHouse.payload.amount, 15500)
+
+  const payBillCustom = parseMessage('จ่ายบิล ค่าไฟฟ้า 1620.50', ctx)
+  assert.equal(payBillCustom.kind, 'draft')
+  assert.equal(payBillCustom.payload.type, 'recurring_payment')
+  assert.equal(payBillCustom.payload.recurring_id, 'rec2')
+  assert.equal(payBillCustom.payload.amount, 1620.5)
 
   const missingAmt = parseMessage('จ่าย ข้าว', ctx)
   assert.equal(missingAmt.kind, 'question')

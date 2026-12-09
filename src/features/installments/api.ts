@@ -1,8 +1,19 @@
 import { supabase, unwrap } from '../../lib/supabase'
-import type { BookOption, BookRole, InstallmentPayment, InstallmentPlan } from '../../lib/types'
+import type {
+  BookOption,
+  BookRole,
+  InstallmentPayment,
+  InstallmentPlan,
+  RecurringObligation,
+  RecurringSettlement,
+} from '../../lib/types'
 
-const PLAN_COLS = 'id,user_id,title,total_amount,months,first_due,initial_paid_months'
+const PLAN_COLS =
+  'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula'
 const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id,paid_on'
+const RECURRING_COLS =
+  'id,user_id,title,monthly_amount,due_day,start_month,principal_remaining,mrr_rate,rate_formula,is_active'
+const SETTLEMENT_COLS = 'id,recurring_id,cycle_month,amount,transaction_id,paid_on'
 
 interface BookMemberRow {
   role: BookRole
@@ -84,6 +95,10 @@ export async function createPlan(
     months: number
     first_due: string
     initial_paid_months?: number
+    is_variable?: boolean
+    principal_remaining?: number | null
+    mrr_rate?: number | null
+    rate_formula?: string | null
   },
 ): Promise<InstallmentPlan> {
   return unwrap(
@@ -96,10 +111,38 @@ export async function createPlan(
         months: input.months,
         first_due: input.first_due,
         initial_paid_months: input.initial_paid_months ?? 0,
+        is_variable: input.is_variable ?? false,
+        principal_remaining: input.principal_remaining ?? null,
+        mrr_rate: input.mrr_rate ?? null,
+        rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
       })
       .select(PLAN_COLS)
       .single(),
   )
+}
+
+export async function adjustPlan(input: {
+  planId: string
+  fromSeq: number | null
+  toSeq: number | null
+  newAmount: number | null
+  isVariable: boolean
+  principalRemaining: number | null
+  mrrRate: number | null
+  rateFormula: string | null
+}): Promise<number> {
+  const { data, error } = await supabase.rpc('adjust_installment_plan', {
+    p_plan: input.planId,
+    p_from_seq: input.fromSeq,
+    p_to_seq: input.toSeq,
+    p_new_amount: input.newAmount,
+    p_is_variable: input.isVariable,
+    p_principal_remaining: input.principalRemaining,
+    p_mrr_rate: input.mrrRate,
+    p_rate_formula: input.rateFormula,
+  })
+  if (error) throw new Error(error.message)
+  return Number(data ?? 0)
 }
 
 export async function markPaymentPaidRetroactive(paymentId: string, paidOn: string): Promise<void> {
@@ -174,4 +217,197 @@ export async function payInstallment(
     throw new Error(error.message)
   }
   return { transactionId: data as string, alreadyPaid: false }
+}
+
+export async function listRecurringWithSettlements(userId: string): Promise<{
+  plans: RecurringObligation[]
+  settlementsByPlan: Record<string, RecurringSettlement[]>
+}> {
+  const plans = unwrap(
+    await supabase
+      .from('recurring_obligations')
+      .select(RECURRING_COLS)
+      .eq('user_id', userId)
+      .order('is_active', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id'),
+  ) as RecurringObligation[]
+
+  if (plans.length === 0) return { plans: [], settlementsByPlan: {} }
+
+  const rows: RecurringSettlement[] = []
+  for (;;) {
+    const page = unwrap(
+      await supabase
+        .from('recurring_settlements')
+        .select(SETTLEMENT_COLS)
+        .order('cycle_month', { ascending: false })
+        .order('id')
+        .range(rows.length, rows.length + 499),
+    ) as RecurringSettlement[]
+    rows.push(...page)
+    if (page.length === 0) break
+  }
+
+  const settlementsByPlan: Record<string, RecurringSettlement[]> = {}
+  for (const p of plans) settlementsByPlan[p.id] = []
+  for (const row of rows) {
+    const bucket = settlementsByPlan[row.recurring_id]
+    if (bucket) bucket.push(row)
+  }
+  return { plans, settlementsByPlan }
+}
+
+export async function createRecurringPlan(
+  userId: string,
+  input: {
+    title: string
+    monthly_amount: number
+    due_day: number
+    start_month: string
+    principal_remaining: number | null
+    mrr_rate: number | null
+    rate_formula: string | null
+  },
+): Promise<RecurringObligation> {
+  return unwrap(
+    await supabase
+      .from('recurring_obligations')
+      .insert({
+        user_id: userId,
+        title: input.title,
+        monthly_amount: input.monthly_amount,
+        due_day: input.due_day,
+        start_month: input.start_month,
+        principal_remaining: input.principal_remaining,
+        mrr_rate: input.mrr_rate,
+        rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
+        is_active: true,
+      })
+      .select(RECURRING_COLS)
+      .single(),
+  )
+}
+
+export async function updateRecurringPlan(
+  id: string,
+  patch: {
+    title: string
+    monthly_amount: number
+    due_day: number
+    start_month: string
+    principal_remaining: number | null
+    mrr_rate: number | null
+    rate_formula: string | null
+    is_active: boolean
+  },
+): Promise<void> {
+  unwrap(
+    await supabase
+      .from('recurring_obligations')
+      .update({
+        title: patch.title,
+        monthly_amount: patch.monthly_amount,
+        due_day: patch.due_day,
+        start_month: patch.start_month,
+        principal_remaining: patch.principal_remaining,
+        mrr_rate: patch.mrr_rate,
+        rate_formula: patch.rate_formula?.trim() ? patch.rate_formula.trim() : null,
+        is_active: patch.is_active,
+      })
+      .eq('id', id)
+      .select('id')
+      .single(),
+  )
+}
+
+export async function deleteRecurringPlan(id: string): Promise<void> {
+  unwrap(
+    await supabase
+      .from('recurring_obligations')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .single(),
+  )
+}
+
+export async function payRecurring(
+  recurringId: string,
+  cycleMonth: string,
+  bookId: string,
+  paidOn: string,
+  customAmount?: number | null,
+): Promise<PayResult> {
+  const { data, error } = await supabase.rpc('pay_recurring_bill', {
+    p_recurring: recurringId,
+    p_cycle_month: cycleMonth,
+    p_book: bookId,
+    p_paid_on: paidOn,
+    p_amount: customAmount ?? null,
+  })
+  if (error) {
+    if (/already paid/i.test(error.message)) {
+      return { transactionId: null, alreadyPaid: true }
+    }
+    throw new Error(error.message)
+  }
+  return { transactionId: data as string, alreadyPaid: false }
+}
+
+export async function markRecurringPaidOffLedger(
+  recurringId: string,
+  cycleMonth: string,
+  amount: number,
+  paidOn: string,
+): Promise<'marked' | 'already_paid'> {
+  const existing = unwrap(
+    await supabase
+      .from('recurring_settlements')
+      .select('id,transaction_id,paid_on')
+      .eq('recurring_id', recurringId)
+      .eq('cycle_month', cycleMonth)
+      .maybeSingle(),
+  ) as { id: string; transaction_id: string | null; paid_on: string | null } | null
+
+  if (existing && (existing.transaction_id !== null || existing.paid_on !== null)) {
+    return 'already_paid'
+  }
+  if (existing) {
+    unwrap(
+      await supabase
+        .from('recurring_settlements')
+        .update({ amount, paid_on: paidOn })
+        .eq('id', existing.id)
+        .is('transaction_id', null)
+        .select('id')
+        .single(),
+    )
+    return 'marked'
+  }
+  unwrap(
+    await supabase
+      .from('recurring_settlements')
+      .insert({
+        recurring_id: recurringId,
+        cycle_month: cycleMonth,
+        amount,
+        paid_on: paidOn,
+      })
+      .select('id')
+      .single(),
+  )
+  return 'marked'
+}
+
+export async function unmarkRecurringPaidOffLedger(settlementId: string): Promise<void> {
+  unwrap(
+    await supabase
+      .from('recurring_settlements')
+      .delete()
+      .eq('id', settlementId)
+      .is('transaction_id', null)
+      .select('id')
+      .maybeSingle(),
+  )
 }

@@ -6,32 +6,55 @@ import {
   isInstallmentPaid,
   summarizeAllPlans,
   summarizePlan,
-  type DuePaymentItem,
+  type PlanSummary,
 } from '../../lib/installments'
-import { baht } from '../../lib/money'
-import type { BookOption, InstallmentPayment, InstallmentPlan } from '../../lib/types'
+import { baht, toSatang } from '../../lib/money'
+import {
+  collectRecurringDueItems,
+  isRecurringSettled,
+  recurringDueDateForMonth,
+  summarizeRecurringPlan,
+  type RecurringCycleItem,
+  type RecurringSummary,
+} from '../../lib/recurring'
+import type {
+  BookOption,
+  InstallmentPayment,
+  InstallmentPlan,
+  RecurringObligation,
+  RecurringSettlement,
+} from '../../lib/types'
+import AdjustInstallmentModal from './AdjustInstallmentModal'
 import * as api from './api'
+import EditRecurringModal from './EditRecurringModal'
 import InstallmentPlanForm from './InstallmentPlanForm'
-import PayInstallmentModal from './PayInstallmentModal'
+import PayInstallmentModal, { type PayModalTarget } from './PayInstallmentModal'
 
 type PlanFilter = 'active' | 'completed' | 'all'
 
-function dueBadgeText(item: DuePaymentItem): string {
-  if (item.daysDelta < 0) return `ค้าง ${Math.abs(item.daysDelta)} วัน`
-  if (item.daysDelta === 0) return 'ครบกำหนดวันนี้'
-  return `อีก ${item.daysDelta} วัน`
+function dueBadgeText(daysDelta: number): string {
+  if (daysDelta < 0) return `ค้าง ${Math.abs(daysDelta)} วัน`
+  if (daysDelta === 0) return 'ครบกำหนดวันนี้'
+  return `อีก ${daysDelta} วัน`
 }
 
 export default function InstallmentsPage({ user }: { user: User }) {
   const [plans, setPlans] = useState<InstallmentPlan[]>([])
   const [paymentsByPlan, setPaymentsByPlan] = useState<Record<string, InstallmentPayment[]>>({})
+  const [recurringPlans, setRecurringPlans] = useState<RecurringObligation[]>([])
+  const [settlementsByPlan, setSettlementsByPlan] = useState<Record<string, RecurringSettlement[]>>({})
   const [books, setBooks] = useState<BookOption[]>([])
   const [filter, setFilter] = useState<PlanFilter>('active')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [expandedRecurring, setExpandedRecurring] = useState<Record<string, boolean>>({})
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
-  const [payTarget, setPayTarget] = useState<{ plan: InstallmentPlan; payment: InstallmentPayment } | null>(null)
-  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null)
+  const [payTarget, setPayTarget] = useState<PayModalTarget | null>(null)
+  const [adjustTarget, setAdjustTarget] = useState<PlanSummary | null>(null)
+  const [editRecurringTarget, setEditRecurringTarget] = useState<RecurringObligation | null>(null)
+  const [busyPaymentIds, setBusyPaymentIds] = useState<Set<string>>(() => new Set())
+  const [deletingPlanIds, setDeletingPlanIds] = useState<Set<string>>(() => new Set())
+  const [renamingBusy, setRenamingBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -43,20 +66,21 @@ export default function InstallmentsPage({ user }: { user: User }) {
     const mine = ++request.current
     setLoading(true)
     try {
-      const [{ plans: pRows, paymentsByPlan: map }, editableBooks] = await Promise.all([
+      const [{ plans: pRows, paymentsByPlan: map }, recData, editableBooks] = await Promise.all([
         api.listPlansWithPayments(user.id),
+        api.listRecurringWithSettlements(user.id),
         api.listEditableBooks(user.id),
       ])
       if (mine === request.current) {
         setPlans(pRows)
         setPaymentsByPlan(map)
+        setRecurringPlans(recData.plans)
+        setSettlementsByPlan(recData.settlementsByPlan)
         setBooks(editableBooks)
         setError('')
       }
     } catch (e) {
       if (mine === request.current) {
-        setPlans([])
-        setPaymentsByPlan({})
         fail(e)
       }
     } finally {
@@ -68,12 +92,16 @@ export default function InstallmentsPage({ user }: { user: User }) {
   latestReload.current = reload
   useEffect(() => { void reload() }, [reload])
 
-  async function handleCreate(input: {
+  async function handleCreateInstallment(input: {
     title: string
     total_amount: number
     months: number
     first_due: string
     initial_paid_months: number
+    is_variable: boolean
+    principal_remaining: number | null
+    mrr_rate: number | null
+    rate_formula: string | null
   }) {
     try {
       const created = await api.createPlan(user.id, input)
@@ -91,26 +119,131 @@ export default function InstallmentsPage({ user }: { user: User }) {
     }
   }
 
+  async function handleCreateRecurring(input: {
+    title: string
+    monthly_amount: number
+    due_day: number
+    start_month: string
+    principal_remaining: number | null
+    mrr_rate: number | null
+    rate_formula: string | null
+  }) {
+    try {
+      const created = await api.createRecurringPlan(user.id, input)
+      setError('')
+      setNotice(
+        `เพิ่มรายการจ่ายประจำ "${created.title}" เดือนละ ฿${baht(Number(created.monthly_amount))} (เริ่มนับ ${created.start_month}) เรียบร้อยแล้ว`,
+      )
+      await latestReload.current()
+      return true
+    } catch (e) {
+      fail(e)
+      return false
+    }
+  }
+
+  async function handleAdjustSave(input: {
+    planId: string
+    fromSeq: number | null
+    toSeq: number | null
+    newAmount: number | null
+    isVariable: boolean
+    principalRemaining: number | null
+    mrrRate: number | null
+    rateFormula: string | null
+  }) {
+    const updatedCount = await api.adjustPlan(input)
+    const targetTitle = adjustTarget?.plan.title ?? 'แผนผ่อนชำระ'
+    setAdjustTarget(null)
+    setError('')
+    setNotice(
+      input.newAmount !== null
+        ? `ปรับค่างวด "${targetTitle}" เป็น ฿${baht(input.newAmount)} แล้ว (${updatedCount} งวดที่รอชำระ)`
+        : `บันทึกข้อมูลเงินต้น / MRR ของ "${targetTitle}" เรียบร้อยแล้ว`,
+    )
+    await latestReload.current()
+  }
+
+  async function handleEditRecurringSave(
+    id: string,
+    patch: {
+      title: string
+      monthly_amount: number
+      due_day: number
+      start_month: string
+      principal_remaining: number | null
+      mrr_rate: number | null
+      rate_formula: string | null
+      is_active: boolean
+    },
+  ) {
+    await api.updateRecurringPlan(id, patch)
+    setEditRecurringTarget(null)
+    setError('')
+    setNotice(
+      patch.is_active
+        ? `อัปเดต "${patch.title}" (฿${baht(patch.monthly_amount)}/เดือน) เรียบร้อยแล้ว`
+        : `ปิดการใช้งาน "${patch.title}" แล้ว (ประวัติที่จ่ายไว้ยังอยู่ครบ)`,
+    )
+    await latestReload.current()
+  }
+
   async function handleDelete(plan: InstallmentPlan, paidCount: number) {
+    if (deletingPlanIds.has(plan.id)) return
     const confirmMsg =
       paidCount > 0
         ? `ลบแผน "${plan.title}"?\n(งวดที่จ่ายไปแล้ว ${paidCount} รายการจะยังคงอยู่ในหน้ารายรับจ่าย)`
         : `ลบแผน "${plan.title}"?`
     if (!window.confirm(confirmMsg)) return
 
+    setDeletingPlanIds((prev) => new Set(prev).add(plan.id))
     try {
       await api.deletePlan(plan.id)
+      if (renamingId === plan.id) setRenamingId(null)
       setError('')
       setNotice(`ลบแผน "${plan.title}" แล้ว`)
       await latestReload.current()
     } catch (e) {
       fail(e)
+    } finally {
+      setDeletingPlanIds((prev) => {
+        const next = new Set(prev)
+        next.delete(plan.id)
+        return next
+      })
+    }
+  }
+
+  async function handleDeleteRecurring(plan: RecurringObligation, settledCount: number) {
+    if (deletingPlanIds.has(plan.id)) return
+    const confirmMsg =
+      settledCount > 0
+        ? `ลบรายการ "${plan.title}"?\n(รายจ่าย ${settledCount} เดือนที่เคยลงสมุดบัญชีไว้จะยังคงอยู่ในหน้ารายรับจ่าย)`
+        : `ลบรายการ "${plan.title}"?`
+    if (!window.confirm(confirmMsg)) return
+
+    setDeletingPlanIds((prev) => new Set(prev).add(plan.id))
+    try {
+      await api.deleteRecurringPlan(plan.id)
+      setError('')
+      setNotice(`ลบรายการ "${plan.title}" แล้ว`)
+      await latestReload.current()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setDeletingPlanIds((prev) => {
+        const next = new Set(prev)
+        next.delete(plan.id)
+        return next
+      })
     }
   }
 
   async function handleRename(planId: string) {
+    if (renamingBusy) return
     const clean = renameText.trim()
     if (!clean) return setError('ชื่อแผนผ่อนชำระต้องไม่ว่าง')
+    setRenamingBusy(true)
     try {
       await api.renamePlan(planId, clean)
       setRenamingId(null)
@@ -118,28 +251,54 @@ export default function InstallmentsPage({ user }: { user: User }) {
       await latestReload.current()
     } catch (e) {
       fail(e)
+    } finally {
+      setRenamingBusy(false)
     }
   }
 
-  async function handlePayConfirm(paymentId: string, bookId: string, paidOn: string) {
-    const result = await api.payInstallment(paymentId, bookId, paidOn)
-    const targetPlan = payTarget?.plan
-    const targetPayment = payTarget?.payment
-    setPayTarget(null)
-    setError('')
-    if (result.alreadyPaid) {
-      setNotice('งวดนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว')
-    } else if (targetPlan && targetPayment) {
-      const bookName = books.find((b) => b.id === bookId)?.name ?? 'สมุดบัญชี'
-      setNotice(
-        `ชำระ "${targetPlan.title}" งวด ${targetPayment.seq}/${targetPlan.months} (฿${baht(Number(targetPayment.amount))}) ลงสมุด "${bookName}" แล้ว`,
+  async function handlePayConfirm(
+    target: PayModalTarget,
+    bookId: string,
+    paidOn: string,
+    customAmount?: number | null,
+  ) {
+    const bookName = books.find((b) => b.id === bookId)?.name ?? 'สมุดบัญชี'
+    if (target.kind === 'installment') {
+      const result = await api.payInstallment(target.payment.id, bookId, paidOn)
+      setPayTarget(null)
+      setError('')
+      if (result.alreadyPaid) {
+        setNotice('งวดนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว')
+      } else {
+        setNotice(
+          `ชำระ "${target.plan.title}" งวด ${target.payment.seq}/${target.plan.months} (฿${baht(Number(target.payment.amount))}) ลงสมุด "${bookName}" แล้ว`,
+        )
+      }
+    } else {
+      const paidAmt = customAmount ?? target.item.amount
+      const result = await api.payRecurring(
+        target.item.plan.id,
+        target.item.cycleMonth,
+        bookId,
+        paidOn,
+        paidAmt,
       )
+      setPayTarget(null)
+      setError('')
+      if (result.alreadyPaid) {
+        setNotice(`รอบเดือน ${target.item.cycleMonth} ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว`)
+      } else {
+        setNotice(
+          `ชำระ "${target.item.plan.title}" รอบ ${target.item.cycleMonth} (฿${baht(paidAmt)}) ลงสมุด "${bookName}" แล้ว`,
+        )
+      }
     }
     await latestReload.current()
   }
 
   async function handleMarkRetro(planTitle: string, p: InstallmentPayment) {
-    setBusyPaymentId(p.id)
+    if (busyPaymentIds.has(p.id)) return
+    setBusyPaymentIds((prev) => new Set(prev).add(p.id))
     try {
       await api.markPaymentPaidRetroactive(p.id, p.due_date)
       setError('')
@@ -148,12 +307,17 @@ export default function InstallmentsPage({ user }: { user: User }) {
     } catch (e) {
       fail(e)
     } finally {
-      setBusyPaymentId(null)
+      setBusyPaymentIds((prev) => {
+        const next = new Set(prev)
+        next.delete(p.id)
+        return next
+      })
     }
   }
 
   async function handleUnmarkRetro(planTitle: string, p: InstallmentPayment) {
-    setBusyPaymentId(p.id)
+    if (busyPaymentIds.has(p.id)) return
+    setBusyPaymentIds((prev) => new Set(prev).add(p.id))
     try {
       await api.unmarkPaymentPaidRetroactive(p.id)
       setError('')
@@ -162,7 +326,59 @@ export default function InstallmentsPage({ user }: { user: User }) {
     } catch (e) {
       fail(e)
     } finally {
-      setBusyPaymentId(null)
+      setBusyPaymentIds((prev) => {
+        const next = new Set(prev)
+        next.delete(p.id)
+        return next
+      })
+    }
+  }
+
+  async function handleMarkRecurringOffLedger(item: RecurringCycleItem) {
+    const key = `${item.plan.id}:${item.cycleMonth}`
+    if (busyPaymentIds.has(key)) return
+    setBusyPaymentIds((prev) => new Set(prev).add(key))
+    try {
+      const res = await api.markRecurringPaidOffLedger(
+        item.plan.id,
+        item.cycleMonth,
+        item.amount,
+        item.dueDate,
+      )
+      setError('')
+      setNotice(
+        res === 'already_paid'
+          ? `รอบเดือน ${item.cycleMonth} ถูกชำระไว้แล้ว`
+          : `มาร์ค "${item.plan.title}" รอบ ${item.cycleMonth} เป็นจ่ายแล้ว (ไม่ลงสมุดรายจ่าย)`,
+      )
+      await latestReload.current()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusyPaymentIds((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }
+  }
+
+  async function handleUnmarkRecurringOffLedger(planTitle: string, s: RecurringSettlement) {
+    if (busyPaymentIds.has(s.id)) return
+    setBusyPaymentIds((prev) => new Set(prev).add(s.id))
+    try {
+      await api.unmarkRecurringPaidOffLedger(s.id)
+      setError('')
+      setNotice(`ยกเลิกสถานะจ่ายแล้วของ "${planTitle}" รอบ ${s.cycle_month} แล้ว`)
+      await latestReload.current()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusyPaymentIds((prev) => {
+        const next = new Set(prev)
+        next.delete(s.id)
+        return next
+      })
     }
   }
 
@@ -173,39 +389,105 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const allStats = summarizeAllPlans(summaries, today, 7)
   const dueItems = collectDuePayments(summaries, today, 7)
 
+  const recurringSummaries = recurringPlans.map((plan) =>
+    summarizeRecurringPlan(plan, settlementsByPlan[plan.id] ?? [], today, 7),
+  )
+  const recurringDueItems = collectRecurringDueItems(recurringSummaries, today, 7)
+
+  const activeRecurringCount = recurringPlans.filter((p) => p.is_active).length
+  const pausedRecurringCount = recurringPlans.length - activeRecurringCount
+  const recurringDebtSatang = recurringSummaries.reduce(
+    (sum, s) => sum + toSatang(s.effectiveDebt),
+    0,
+  )
+  const recurringWithPrincipalCount = recurringSummaries.filter((s) => s.effectiveDebt > 0).length
+  const combinedRemainingDebt = (toSatang(allStats.totalRemainingAmount) + recurringDebtSatang) / 100
+
+  let combinedOverdueCount = allStats.overdueCount
+  let combinedDueSoonCount = allStats.dueSoonCount
+  let combinedDueSatang = toSatang(allStats.overdueAmount) + toSatang(allStats.dueSoonAmount)
+  for (const item of recurringDueItems) {
+    combinedDueSatang += toSatang(item.amount)
+    if (item.status === 'overdue') combinedOverdueCount++
+    else combinedDueSoonCount++
+  }
+
+  const unifiedDue = [
+    ...dueItems.map((item) => ({
+      key: `inst-${item.payment.id}`,
+      title: item.plan.title,
+      badgeText: `งวด ${item.payment.seq}/${item.plan.months}`,
+      dueDate: item.payment.due_date,
+      daysDelta: item.daysDelta,
+      status: item.status,
+      amount: Number(item.payment.amount),
+      disabled: busyPaymentIds.has(item.payment.id) || deletingPlanIds.has(item.plan.id),
+      onPay: () => setPayTarget({ kind: 'installment', plan: item.plan, payment: item.payment }),
+    })),
+    ...recurringDueItems.map((item) => ({
+      key: `rec-${item.plan.id}-${item.cycleMonth}`,
+      title: item.plan.title,
+      badgeText: `รอบ ${item.cycleMonth}`,
+      dueDate: item.dueDate,
+      daysDelta: item.daysDelta,
+      status: item.status,
+      amount: item.amount,
+      disabled:
+        busyPaymentIds.has(`${item.plan.id}:${item.cycleMonth}`) ||
+        deletingPlanIds.has(item.plan.id),
+      onPay: () => setPayTarget({ kind: 'recurring', item }),
+    })),
+  ].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
+
   const filteredSummaries = summaries.filter((s) => {
     if (filter === 'active') return !s.isCompleted
     if (filter === 'completed') return s.isCompleted
     return true
   })
 
+  const filteredRecurring = recurringSummaries.filter((s) => {
+    if (filter === 'active') return s.plan.is_active
+    if (filter === 'completed') return !s.plan.is_active
+    return true
+  })
+
+  const totalItemsAll = plans.length + recurringPlans.length
+  const totalActiveAll = allStats.activeCount + activeRecurringCount
+  const totalClosedAll = allStats.completedCount + pausedRecurringCount
+
   return (
     <div className="ledger-page">
-      <section className="installments-top" aria-label="สรุปยอดผ่อนชำระ">
+      <section className="installments-top" aria-label="สรุปยอดผ่อนชำระและรายจ่ายประจำ">
         <div className="card summary-card">
-          <span className="summary-label"><i className="dot out" aria-hidden="true" />ยอดผ่อนคงเหลือรวม</span>
-          <strong className="expense">฿{baht(allStats.totalRemainingAmount)}</strong>
-          <small className="text-muted">จาก {allStats.activeCount} แผนที่กำลังผ่อน</small>
-        </div>
-
-        <div className="card summary-card">
-          <span className="summary-label">
-            <i className={`dot ${allStats.overdueCount > 0 ? 'out' : 'bal'}`} aria-hidden="true" />
-            ค้างชำระ / ใกล้ครบกำหนด (7 วัน)
-          </span>
-          <strong className={allStats.overdueCount > 0 ? 'expense' : ''}>
-            ฿{baht(allStats.overdueAmount + allStats.dueSoonAmount)}
-          </strong>
+          <span className="summary-label"><i className="dot out" aria-hidden="true" />ยอดหนี้ / ผ่อนคงเหลือรวม</span>
+          <strong className="expense">฿{baht(combinedRemainingDebt)}</strong>
           <small className="text-muted">
-            ค้าง {allStats.overdueCount} งวด · ใกล้ครบ {allStats.dueSoonCount} งวด
+            จาก {allStats.activeCount} แผนผ่อน
+            {recurringWithPrincipalCount > 0 ? ` + เงินต้นบ้าน ${recurringWithPrincipalCount} รายการ` : ''}
+            {allStats.principalOverrideCount > 0 && recurringWithPrincipalCount === 0
+              ? ' · ใช้เงินต้นคงเหลือบ้านล่าสุด'
+              : ''}
           </small>
         </div>
 
         <div className="card summary-card">
-          <span className="summary-label"><i className="dot in" aria-hidden="true" />แผนผ่อนทั้งหมด</span>
-          <strong>{plans.length} แผน</strong>
+          <span className="summary-label">
+            <i className={`dot ${combinedOverdueCount > 0 ? 'out' : 'bal'}`} aria-hidden="true" />
+            ค้างชำระ / ใกล้ครบกำหนด (7 วัน)
+          </span>
+          <strong className={combinedOverdueCount > 0 ? 'expense' : ''}>
+            ฿{baht(combinedDueSatang / 100)}
+          </strong>
           <small className="text-muted">
-            กำลังผ่อน {allStats.activeCount} · ครบแล้ว {allStats.completedCount}
+            ค้าง {combinedOverdueCount} รายการ · ใกล้ครบ {combinedDueSoonCount} รายการ
+          </small>
+        </div>
+
+        <div className="card summary-card">
+          <span className="summary-label"><i className="dot in" aria-hidden="true" />รายการทั้งหมด</span>
+          <strong>{totalItemsAll} รายการ</strong>
+          <small className="text-muted">
+            มีงวด {plans.length} · ไม่มีกำหนด {recurringPlans.length}
           </small>
         </div>
       </section>
@@ -215,36 +497,40 @@ export default function InstallmentsPage({ user }: { user: User }) {
 
       <section className="ledger-grid">
         <div className="ledger-form-col">
-          <InstallmentPlanForm onCreate={handleCreate} />
+          <InstallmentPlanForm
+            onCreateInstallment={handleCreateInstallment}
+            onCreateRecurring={handleCreateRecurring}
+          />
         </div>
 
         <div className="ledger-list-col stack-col">
-          {dueItems.length > 0 && (
+          {unifiedDue.length > 0 && (
             <section className="card due-card" aria-label="งวดที่ครบกำหนดและค้างชำระ">
               <div className="settings-section-head">
                 <h2>
-                  ต้องชำระเร็ว ๆ นี้ ({dueItems.length} งวด)
+                  ต้องชำระเร็ว ๆ นี้ ({unifiedDue.length} รายการ)
                 </h2>
-                <small className="text-muted">รวมงวดที่เกินกำหนดและครบภายใน 7 วัน</small>
+                <small className="text-muted">รวมงวดผ่อนและรายการประจำที่เกินกำหนดหรือครบภายใน 7 วัน</small>
               </div>
               <ul className="due-list">
-                {dueItems.map((item) => (
-                  <li key={item.payment.id} className="due-row">
+                {unifiedDue.map((item) => (
+                  <li key={item.key} className="due-row">
                     <div className="due-meta">
                       <div className="row wrap">
-                        <strong>{item.plan.title}</strong>
-                        <span className="badge">งวด {item.payment.seq}/{item.plan.months}</span>
+                        <strong>{item.title}</strong>
+                        <span className="badge">{item.badgeText}</span>
                         <span className={`due-pill ${item.status === 'overdue' ? 'is-overdue' : 'is-soon'}`}>
-                          {dueBadgeText(item)}
+                          {dueBadgeText(item.daysDelta)}
                         </span>
                       </div>
-                      <small className="text-muted">ครบกำหนด {item.payment.due_date}</small>
+                      <small className="text-muted">ครบกำหนด {item.dueDate}</small>
                     </div>
-                    <strong className="tx-amount expense">฿{baht(Number(item.payment.amount))}</strong>
+                    <strong className="tx-amount expense">฿{baht(item.amount)}</strong>
                     <button
                       type="button"
                       className="btn-primary btn-sm"
-                      onClick={() => setPayTarget({ plan: item.plan, payment: item.payment })}
+                      disabled={item.disabled}
+                      onClick={item.onPay}
                     >
                       จ่ายงวดนี้
                     </button>
@@ -255,84 +541,305 @@ export default function InstallmentsPage({ user }: { user: User }) {
           )}
 
           <div className="ledger-list-header">
-            <h2>แผนผ่อนชำระ ({filteredSummaries.length})</h2>
+            <h2>รายการผ่อน &amp; จ่ายประจำ ({filteredSummaries.length + filteredRecurring.length})</h2>
             <div className="preset-row">
               <button
                 type="button"
                 className={`btn-chip ${filter === 'active' ? 'active' : ''}`}
                 onClick={() => setFilter('active')}
               >
-                กำลังผ่อน ({allStats.activeCount})
+                กำลังใช้งาน ({totalActiveAll})
               </button>
               <button
                 type="button"
                 className={`btn-chip ${filter === 'completed' ? 'active' : ''}`}
                 onClick={() => setFilter('completed')}
               >
-                ครบแล้ว ({allStats.completedCount})
+                ครบ / ปิดแล้ว ({totalClosedAll})
               </button>
               <button
                 type="button"
                 className={`btn-chip ${filter === 'all' ? 'active' : ''}`}
                 onClick={() => setFilter('all')}
               >
-                ทั้งหมด ({plans.length})
+                ทั้งหมด ({totalItemsAll})
               </button>
             </div>
           </div>
 
           {loading ? (
             <div className="card empty-state"><p>กำลังโหลดข้อมูลแผนผ่อนชำระ…</p></div>
-          ) : filteredSummaries.length === 0 ? (
+          ) : filteredSummaries.length === 0 && filteredRecurring.length === 0 ? (
             <div className="card empty-state">
               <strong>
-                {plans.length === 0
-                  ? 'ยังไม่มีแผนผ่อนชำระ'
+                {totalItemsAll === 0
+                  ? 'ยังไม่มีแผนผ่อนหรือรายการจ่ายประจำ'
                   : filter === 'completed'
-                    ? 'ยังไม่มีแผนที่ผ่อนครบแล้ว'
-                    : 'ไม่มีแผนที่กำลังผ่อนอยู่ในขณะนี้'}
+                    ? 'ยังไม่มีรายการที่ผ่อนครบหรือปิดแล้ว'
+                    : 'ไม่มีรายการที่กำลังใช้งานอยู่ในขณะนี้'}
               </strong>
               <small>
-                {plans.length === 0
-                  ? 'เพิ่มแผนใหม่จากฟอร์มด้านซ้าย ระบบจะสร้างตารางงวดรายเดือนให้อัตโนมัติ'
+                {totalItemsAll === 0
+                  ? 'เพิ่มแผนใหม่จากฟอร์มด้านซ้าย (เลือกได้ทั้งแบบมีจำนวนงวดและแบบไม่มีกำหนดสำหรับบ้าน/MRR)'
                   : 'ลองเปลี่ยนตัวกรองด้านบนเพื่อดูรายการอื่น'}
               </small>
             </div>
           ) : (
             <div className="stack-col">
+              {filteredRecurring.map((s: RecurringSummary) => {
+                const isOpen = Boolean(expandedRecurring[s.plan.id])
+                const isDeletingPlan = deletingPlanIds.has(s.plan.id)
+                const pendingCycles: RecurringCycleItem[] = [...s.unpaidDueItems]
+                if (
+                  s.nextDue &&
+                  !pendingCycles.some((c) => c.cycleMonth === s.nextDue!.cycleMonth)
+                ) {
+                  pendingCycles.push(s.nextDue)
+                }
+                const settledRows = s.settlements.filter((row) => isRecurringSettled(row))
+                return (
+                  <article key={s.plan.id} className="card plan-card">
+                    <div className="plan-head">
+                      <div className="plan-title-wrap">
+                        <div className="row wrap">
+                          <h3>{s.plan.title}</h3>
+                          <span className="badge">ไม่มีกำหนดจบ</span>
+                          <span
+                            className={`due-pill ${
+                              !s.plan.is_active
+                                ? 'is-paid'
+                                : s.overdueCount > 0
+                                  ? 'is-overdue'
+                                  : 'is-soon'
+                            }`}
+                          >
+                            {!s.plan.is_active
+                              ? 'ปิดรายการแล้ว'
+                              : s.overdueCount > 0
+                                ? `ค้าง ${s.overdueCount} เดือน`
+                                : 'จ่ายต่อเนื่อง'}
+                          </span>
+                        </div>
+                        <small className="text-muted">
+                          ฿{baht(Number(s.plan.monthly_amount))}/เดือน · ทุกวันที่ {s.plan.due_day} · เริ่มนับ {s.plan.start_month}
+                        </small>
+                        {(s.plan.mrr_rate != null || s.plan.rate_formula || s.plan.principal_remaining != null) && (
+                          <small className="text-muted">
+                            {[
+                              s.plan.principal_remaining != null
+                                ? `เงินต้นคงเหลือ ฿${baht(Number(s.plan.principal_remaining))}`
+                                : null,
+                              s.plan.mrr_rate != null ? `MRR ${Number(s.plan.mrr_rate)}%` : null,
+                              s.plan.rate_formula ? `เรต ${s.plan.rate_formula}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
+                        )}
+                      </div>
+
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn-link"
+                          disabled={isDeletingPlan}
+                          onClick={() => setEditRecurringTarget(s.plan)}
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          disabled={isDeletingPlan}
+                          onClick={() => void handleDeleteRecurring(s.plan, s.settledCount)}
+                        >
+                          {isDeletingPlan ? 'กำลังลบ…' : 'ลบ'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="plan-metrics">
+                      <div>
+                        <small className="text-muted">
+                          {s.plan.principal_remaining != null ? 'เงินต้นคงเหลือ' : 'รูปแบบยอดหนี้'}
+                        </small>
+                        <strong className={s.effectiveDebt > 0 ? 'expense' : ''}>
+                          {s.plan.principal_remaining != null
+                            ? `฿${baht(Number(s.plan.principal_remaining))}`
+                            : 'ไม่ระบุเงินต้น'}
+                        </strong>
+                        <small className="text-muted">
+                          ฿{baht(Number(s.plan.monthly_amount))}/เดือน
+                        </small>
+                      </div>
+                      <div>
+                        <small className="text-muted">จ่ายแล้วในระบบ</small>
+                        <strong className="income">฿{baht(s.totalSettledAmount)}</strong>
+                        <small className="text-muted">{s.settledCount} เดือน</small>
+                      </div>
+                      <div>
+                        <small className="text-muted">ครบกำหนดถัดไป</small>
+                        <strong>{s.nextDue ? s.nextDue.dueDate : 'ปิดรายการ'}</strong>
+                        <small className="text-muted">
+                          {s.nextDue
+                            ? `รอบ ${s.nextDue.cycleMonth} · ฿${baht(s.nextDue.amount)}`
+                            : 'ไม่ได้หักในงบรายเดือน'}
+                        </small>
+                      </div>
+                    </div>
+
+                    <div className="plan-footer-actions">
+                      <div className="row wrap">
+                        <button
+                          type="button"
+                          className="btn-outline btn-sm"
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setExpandedRecurring((prev) => ({
+                              ...prev,
+                              [s.plan.id]: !prev[s.plan.id],
+                            }))
+                          }
+                        >
+                          {isOpen ? 'ซ่อนรอบเดือน' : `ดูรอบเดือน (${pendingCycles.length + settledRows.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline btn-sm"
+                          disabled={isDeletingPlan}
+                          onClick={() => setEditRecurringTarget(s.plan)}
+                        >
+                          ปรับยอด / MRR
+                        </button>
+                      </div>
+
+                      {s.nextDue && (
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm"
+                          disabled={
+                            busyPaymentIds.has(`${s.plan.id}:${s.nextDue.cycleMonth}`) ||
+                            isDeletingPlan
+                          }
+                          onClick={() => setPayTarget({ kind: 'recurring', item: s.nextDue! })}
+                        >
+                          จ่ายรอบถัดไป ({s.nextDue.cycleMonth} · ฿{baht(s.nextDue.amount)})
+                        </button>
+                      )}
+                    </div>
+
+                    {isOpen && (
+                      <ul className="payment-list" aria-label={`รอบชำระ ${s.plan.title}`}>
+                        {pendingCycles.map((item) => {
+                          const key = `${s.plan.id}:${item.cycleMonth}`
+                          const isBusy = busyPaymentIds.has(key) || isDeletingPlan
+                          return (
+                            <li key={`pending-${item.cycleMonth}`} className="payment-row">
+                              <span className="payment-seq">รอบ {item.cycleMonth}</span>
+                              <span className="payment-date">
+                                {item.dueDate}
+                                {item.daysDelta < 0 && <span className="due-pill is-overdue">ค้าง</span>}
+                              </span>
+                              <strong className="payment-amt">฿{baht(item.amount)}</strong>
+                              <div className="payment-action">
+                                <button
+                                  type="button"
+                                  className="btn-outline btn-sm"
+                                  disabled={isBusy}
+                                  onClick={() => setPayTarget({ kind: 'recurring', item })}
+                                >
+                                  จ่ายรอบนี้
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-link btn-sm"
+                                  disabled={isBusy}
+                                  onClick={() => void handleMarkRecurringOffLedger(item)}
+                                >
+                                  มาร์คจ่ายแล้ว
+                                </button>
+                              </div>
+                            </li>
+                          )
+                        })}
+                        {settledRows.map((row) => {
+                          const dueDate = recurringDueDateForMonth(row.cycle_month, s.plan.due_day)
+                          const isBusy = busyPaymentIds.has(row.id) || isDeletingPlan
+                          return (
+                            <li key={row.id} className="payment-row is-paid">
+                              <span className="payment-seq">รอบ {row.cycle_month}</span>
+                              <span className="payment-date">{dueDate}</span>
+                              <strong className="payment-amt">฿{baht(Number(row.amount))}</strong>
+                              <div className="payment-action">
+                                {row.transaction_id !== null ? (
+                                  <span className="due-pill is-paid">✓ จ่ายแล้ว</span>
+                                ) : (
+                                  <>
+                                    <span className="due-pill is-paid">✓ นอกสมุด</span>
+                                    <button
+                                      type="button"
+                                      className="btn-link btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => void handleUnmarkRecurringOffLedger(s.plan.title, row)}
+                                    >
+                                      ยกเลิกมาร์ค
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </article>
+                )
+              })}
+
               {filteredSummaries.map((s) => {
                 const isOpen = Boolean(expanded[s.plan.id])
                 const isRenaming = renamingId === s.plan.id
+                const isDeletingPlan = deletingPlanIds.has(s.plan.id)
                 return (
                   <article key={s.plan.id} className="card plan-card">
                     <div className="plan-head">
                       <div className="plan-title-wrap">
                         {isRenaming ? (
-                          <div className="row wrap">
+                          <form
+                            className="row wrap"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void handleRename(s.plan.id)
+                            }}
+                          >
                             <input
                               className="input-base"
+                              aria-label="แก้ไขชื่อแผนผ่อนชำระ"
                               value={renameText}
+                              disabled={renamingBusy}
                               onChange={(e) => setRenameText(e.target.value)}
                               maxLength={120}
                             />
                             <button
-                              type="button"
+                              type="submit"
                               className="btn-primary btn-sm"
-                              onClick={() => void handleRename(s.plan.id)}
+                              disabled={renamingBusy}
                             >
-                              บันทึก
+                              {renamingBusy ? 'กำลังบันทึก…' : 'บันทึก'}
                             </button>
                             <button
                               type="button"
                               className="btn-outline btn-sm"
+                              disabled={renamingBusy}
                               onClick={() => setRenamingId(null)}
                             >
                               ยกเลิก
                             </button>
-                          </div>
+                          </form>
                         ) : (
                           <div className="row wrap">
                             <h3>{s.plan.title}</h3>
+                            {s.plan.is_variable && <span className="badge">ปรับตาม MRR</span>}
                             <span className={`due-pill ${s.isCompleted ? 'is-paid' : s.overdueCount > 0 ? 'is-overdue' : 'is-soon'}`}>
                               {s.isCompleted
                                 ? 'ผ่อนครบแล้ว'
@@ -345,6 +852,19 @@ export default function InstallmentsPage({ user }: { user: User }) {
                         <small className="text-muted">
                           ยอดรวม ฿{baht(Number(s.plan.total_amount))} · {s.plan.months} งวด · เริ่ม {s.plan.first_due}
                         </small>
+                        {(s.plan.mrr_rate != null || s.plan.rate_formula || s.plan.principal_remaining != null) && (
+                          <small className="text-muted">
+                            {[
+                              s.plan.principal_remaining != null
+                                ? `เงินต้นคงเหลือ ฿${baht(Number(s.plan.principal_remaining))}`
+                                : null,
+                              s.plan.mrr_rate != null ? `MRR ${Number(s.plan.mrr_rate)}%` : null,
+                              s.plan.rate_formula ? `เรต ${s.plan.rate_formula}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
+                        )}
                       </div>
 
                       {!isRenaming && (
@@ -352,6 +872,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                           <button
                             type="button"
                             className="btn-link"
+                            disabled={isDeletingPlan}
                             onClick={() => {
                               setRenamingId(s.plan.id)
                               setRenameText(s.plan.title)
@@ -362,9 +883,10 @@ export default function InstallmentsPage({ user }: { user: User }) {
                           <button
                             type="button"
                             className="btn-danger"
+                            disabled={isDeletingPlan}
                             onClick={() => void handleDelete(s.plan, s.paidCount)}
                           >
-                            ลบ
+                            {isDeletingPlan ? 'กำลังลบ…' : 'ลบ'}
                           </button>
                         </div>
                       )}
@@ -382,11 +904,14 @@ export default function InstallmentsPage({ user }: { user: User }) {
 
                     <div className="plan-metrics">
                       <div>
-                        <small className="text-muted">คงเหลือ</small>
-                        <strong className={s.remainingAmount > 0 ? 'expense' : 'income'}>
-                          ฿{baht(s.remainingAmount)}
+                        <small className="text-muted">{s.hasPrincipalOverride ? 'เงินต้นคงเหลือ' : 'คงเหลือ'}</small>
+                        <strong className={s.effectiveRemainingDebt > 0 ? 'expense' : 'income'}>
+                          ฿{baht(s.effectiveRemainingDebt)}
                         </strong>
-                        <small className="text-muted">เหลือ {s.remainingCount} งวด</small>
+                        <small className="text-muted">
+                          เหลือ {s.remainingCount} งวด
+                          {s.hasPrincipalOverride ? ` · รวมค่างวด ฿${baht(s.remainingAmount)}` : ''}
+                        </small>
                       </div>
                       <div>
                         <small className="text-muted">จ่ายแล้ว</small>
@@ -403,20 +928,33 @@ export default function InstallmentsPage({ user }: { user: User }) {
                     </div>
 
                     <div className="plan-footer-actions">
-                      <button
-                        type="button"
-                        className="btn-outline btn-sm"
-                        aria-expanded={isOpen}
-                        onClick={() => setExpanded((prev) => ({ ...prev, [s.plan.id]: !prev[s.plan.id] }))}
-                      >
-                        {isOpen ? 'ซ่อนตารางงวด' : `ดูตารางงวด (${s.payments.length} งวด)`}
-                      </button>
+                      <div className="row wrap">
+                        <button
+                          type="button"
+                          className="btn-outline btn-sm"
+                          aria-expanded={isOpen}
+                          onClick={() => setExpanded((prev) => ({ ...prev, [s.plan.id]: !prev[s.plan.id] }))}
+                        >
+                          {isOpen ? 'ซ่อนตารางงวด' : `ดูตารางงวด (${s.payments.length} งวด)`}
+                        </button>
+                        <button
+                          type="button"
+                          className={s.plan.is_variable ? 'btn-outline btn-sm' : 'btn-link btn-sm'}
+                          disabled={isDeletingPlan}
+                          onClick={() => setAdjustTarget(s)}
+                        >
+                          ปรับค่างวด / MRR
+                        </button>
+                      </div>
 
                       {s.nextDue && (
                         <button
                           type="button"
                           className="btn-primary btn-sm"
-                          onClick={() => setPayTarget({ plan: s.plan, payment: s.nextDue! })}
+                          disabled={busyPaymentIds.has(s.nextDue.id) || isDeletingPlan}
+                          onClick={() =>
+                            setPayTarget({ kind: 'installment', plan: s.plan, payment: s.nextDue! })
+                          }
                         >
                           จ่ายงวดถัดไป (งวด {s.nextDue.seq} · ฿{baht(Number(s.nextDue.amount))})
                         </button>
@@ -429,7 +967,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                           const isPaid = isInstallmentPaid(p)
                           const isRetroPaid = p.transaction_id === null && (p.paid_on ?? null) !== null
                           const isOverdue = !isPaid && p.due_date < today
-                          const isBusy = busyPaymentId === p.id
+                          const isBusy = busyPaymentIds.has(p.id) || isDeletingPlan
                           return (
                             <li key={p.id} className={`payment-row ${isPaid ? 'is-paid' : ''}`}>
                               <span className="payment-seq">งวด {p.seq}/{s.plan.months}</span>
@@ -459,7 +997,9 @@ export default function InstallmentsPage({ user }: { user: User }) {
                                       type="button"
                                       className="btn-outline btn-sm"
                                       disabled={isBusy}
-                                      onClick={() => setPayTarget({ plan: s.plan, payment: p })}
+                                      onClick={() =>
+                                        setPayTarget({ kind: 'installment', plan: s.plan, payment: p })
+                                      }
                                     >
                                       จ่ายงวดนี้
                                     </button>
@@ -489,11 +1029,26 @@ export default function InstallmentsPage({ user }: { user: User }) {
 
       {payTarget && (
         <PayInstallmentModal
-          plan={payTarget.plan}
-          payment={payTarget.payment}
+          target={payTarget}
           books={books}
           onClose={() => setPayTarget(null)}
           onConfirm={handlePayConfirm}
+        />
+      )}
+
+      {adjustTarget && (
+        <AdjustInstallmentModal
+          summary={adjustTarget}
+          onClose={() => setAdjustTarget(null)}
+          onSave={handleAdjustSave}
+        />
+      )}
+
+      {editRecurringTarget && (
+        <EditRecurringModal
+          plan={editRecurringTarget}
+          onClose={() => setEditRecurringTarget(null)}
+          onSave={handleEditRecurringSave}
         />
       )}
     </div>

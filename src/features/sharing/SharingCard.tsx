@@ -75,6 +75,8 @@ export default function SharingCard({
 
   const selectedBook = books.find((b) => b.id === selectedBookId) ?? null
   const isOwner = selectedBook?.role === 'owner'
+  const ownedBooksCount = books.filter((b) => b.role === 'owner').length
+  const canDeleteSelected = Boolean(isOwner && ownedBooksCount > 1)
 
   const loadBookDetails = useCallback(async () => {
     if (!selectedBook) {
@@ -102,6 +104,7 @@ export default function SharingCard({
 
   async function handleCreateBook(e: FormEvent) {
     e.preventDefault()
+    if (busy) return
     const clean = newBookName.trim()
     if (!clean) return setError('กรุณากรอกชื่อสมุดบัญชี')
     setBusy(true)
@@ -124,7 +127,7 @@ export default function SharingCard({
 
   async function handleRenameBook(e: FormEvent) {
     e.preventDefault()
-    if (!selectedBook) return
+    if (busy || !selectedBook || !isOwner) return
     const clean = renameText.trim()
     if (!clean) return setError('ชื่อสมุดบัญชีต้องไม่ว่าง')
     setBusy(true)
@@ -143,9 +146,9 @@ export default function SharingCard({
   }
 
   async function handleDeleteBook() {
-    if (!selectedBook) return
-    if (books.length <= 1) {
-      return setError('ต้องมีสมุดบัญชีอย่างน้อย 1 เล่ม')
+    if (busy || !selectedBook || !isOwner) return
+    if (ownedBooksCount <= 1) {
+      return setError('ต้องมีสมุดบัญชีที่คุณเป็นเจ้าของอย่างน้อย 1 เล่ม')
     }
     if (!window.confirm(`ลบสมุด "${selectedBook.name}"?\nรายการและหมวดหมู่ทั้งหมดในสมุดนี้จะถูกลบถาวร`)) return
     setBusy(true)
@@ -154,6 +157,10 @@ export default function SharingCard({
     try {
       await api.deleteBook(selectedBook.id)
       setNotice(`ลบสมุด "${selectedBook.name}" แล้ว`)
+      const fallbackBook = books.find((b) => b.id !== selectedBook.id)
+      if (selectedBook.id === activeBookId && fallbackBook) {
+        onSelectBook(fallbackBook.id)
+      }
       onBooksChanged()
       await loadBooksAndReceived()
     } catch (e) {
@@ -165,7 +172,7 @@ export default function SharingCard({
 
   async function handleInvite(e: FormEvent) {
     e.preventDefault()
-    if (!selectedBook) return
+    if (busy || !selectedBook || !isOwner) return
     const cleanEmail = normalizeInviteEmail(inviteEmail)
     if (!cleanEmail) return setError('กรุณากรอกอีเมล Gmail ที่ถูกต้อง')
     if (cleanEmail === userEmail.trim().toLowerCase()) {
@@ -188,7 +195,8 @@ export default function SharingCard({
   }
 
   async function handleRoleChange(memberUserId: string, role: 'editor' | 'viewer') {
-    if (!selectedBook) return
+    if (busy || !selectedBook || !isOwner) return
+    setBusy(true)
     setError('')
     setNotice('')
     try {
@@ -197,11 +205,13 @@ export default function SharingCard({
       await loadBookDetails()
     } catch (e) {
       fail(e)
+    } finally {
+      setBusy(false)
     }
   }
 
   async function handleRemoveOrLeave(member: BookMember) {
-    if (!selectedBook) return
+    if (busy || !selectedBook) return
     const isSelf = member.user_id === userId
     const label = member.display_name || (isSelf ? 'คุณ' : 'สมาชิกคนนี้')
     const msg = isSelf
@@ -209,12 +219,17 @@ export default function SharingCard({
       : `นำ "${label}" ออกจากสมุด "${selectedBook.name}"?`
     if (!window.confirm(msg)) return
 
+    setBusy(true)
     setError('')
     setNotice('')
     try {
       await api.removeOrLeaveBook(selectedBook.id, member.user_id)
       if (isSelf) {
         setNotice(`ออกจากสมุด "${selectedBook.name}" แล้ว`)
+        const fallbackBook = books.find((b) => b.id !== selectedBook.id)
+        if (selectedBook.id === activeBookId && fallbackBook) {
+          onSelectBook(fallbackBook.id)
+        }
         onBooksChanged()
         await loadBooksAndReceived()
       } else {
@@ -223,6 +238,24 @@ export default function SharingCard({
       }
     } catch (e) {
       fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRevokeInvite(inv: BookInvite) {
+    if (busy || !isOwner) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await api.revokeInvite(inv.id)
+      setNotice(`ยกเลิกคำเชิญ ${inv.email} แล้ว`)
+      await loadBookDetails()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -237,6 +270,7 @@ export default function SharingCard({
   }
 
   async function handleAcceptReceived(inviteId: string) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -320,6 +354,7 @@ export default function SharingCard({
               <select
                 className="select-base"
                 value={selectedBook.id}
+                disabled={busy}
                 onChange={(e) => {
                   setSelectedBookId(e.target.value)
                   onSelectBook(e.target.value)
@@ -338,6 +373,7 @@ export default function SharingCard({
               <button
                 type="button"
                 className="btn-outline btn-sm"
+                disabled={busy}
                 onClick={() => onOpenLedgerBook(selectedBook.id)}
               >
                 เปิดสมุดนี้
@@ -347,12 +383,13 @@ export default function SharingCard({
                   <button
                     type="button"
                     className="btn-link"
+                    disabled={busy}
                     onClick={() => { setRenaming(true); setRenameText(selectedBook.name) }}
                   >
                     เปลี่ยนชื่อ
                   </button>
-                  {books.length > 1 && (
-                    <button type="button" className="btn-danger" onClick={() => void handleDeleteBook()}>
+                  {canDeleteSelected && (
+                    <button type="button" className="btn-danger" disabled={busy} onClick={() => void handleDeleteBook()}>
                       ลบสมุด
                     </button>
                   )}
@@ -365,13 +402,15 @@ export default function SharingCard({
             <form onSubmit={handleRenameBook} className="sharing-subform">
               <input
                 className="input-base"
+                aria-label="แก้ไขชื่อสมุดบัญชี"
                 value={renameText}
+                disabled={busy}
                 onChange={(e) => setRenameText(e.target.value)}
                 maxLength={80}
                 required
               />
               <button type="submit" className="btn-primary btn-sm" disabled={busy}>บันทึก</button>
-              <button type="button" className="btn-outline btn-sm" onClick={() => setRenaming(false)}>ยกเลิก</button>
+              <button type="button" className="btn-outline btn-sm" disabled={busy} onClick={() => setRenaming(false)}>ยกเลิก</button>
             </form>
           )}
 
@@ -395,6 +434,7 @@ export default function SharingCard({
                           className="select-base select-sm"
                           aria-label={`สิทธิ์ของ ${m.display_name ?? 'สมาชิก'}`}
                           value={m.role}
+                          disabled={busy}
                           onChange={(e) => void handleRoleChange(m.user_id, e.target.value as 'editor' | 'viewer')}
                         >
                           <option value="editor">Editor (แก้ไขได้)</option>
@@ -405,6 +445,7 @@ export default function SharingCard({
                         <button
                           type="button"
                           className="btn-danger"
+                          disabled={busy}
                           onClick={() => void handleRemoveOrLeave(m)}
                         >
                           {isSelf ? 'ออกจากสมุด' : 'นำออก'}
@@ -425,6 +466,7 @@ export default function SharingCard({
                   className="input-base"
                   type="email"
                   value={inviteEmail}
+                  disabled={busy}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="friend@gmail.com"
                   required
@@ -434,6 +476,7 @@ export default function SharingCard({
                     className="select-base"
                     aria-label="สิทธิ์ผู้ได้รับเชิญ"
                     value={inviteRole}
+                    disabled={busy}
                     onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
                   >
                     <option value="editor">Editor (เพิ่ม/แก้/ลบรายการ)</option>
@@ -459,6 +502,7 @@ export default function SharingCard({
                         <button
                           type="button"
                           className="btn-outline btn-sm"
+                          disabled={busy}
                           onClick={() => void handleCopyInvite(inv.id)}
                         >
                           คัดลอกลิงก์
@@ -466,15 +510,8 @@ export default function SharingCard({
                         <button
                           type="button"
                           className="btn-danger"
-                          onClick={async () => {
-                            try {
-                              await api.revokeInvite(inv.id)
-                              setNotice(`ยกเลิกคำเชิญ ${inv.email} แล้ว`)
-                              await loadBookDetails()
-                            } catch (e) {
-                              fail(e)
-                            }
-                          }}
+                          disabled={busy}
+                          onClick={() => void handleRevokeInvite(inv)}
                         >
                           ยกเลิก
                         </button>

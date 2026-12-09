@@ -222,69 +222,80 @@ export default function OtForm({
 
     setInvalid('')
     setBusy(true)
-    const ok = await onSave({
-      entry_mode: entryMode,
-      start_at: shift.startAt,
-      end_at: shift.endAt,
-      break_minutes: breakMinutes,
-      ot_type: otType,
-      multiplier: activeMultiplier,
-      hourly_rate: activeRate,
-      round_minutes: activeRound,
-      allowance_amount: activeAllowance,
-      ot_meal_amount: activeOtMeal,
-      note: note.trim() || null,
-    })
-    setBusy(false)
-    if (ok && !editing) {
-      setHoursText('')
-      setBreakText('0')
-      setNote('')
-      setAllowanceOverride(null)
-      setOtMealOverride(null)
+    try {
+      const ok = await onSave({
+        entry_mode: entryMode,
+        start_at: shift.startAt,
+        end_at: shift.endAt,
+        break_minutes: breakMinutes,
+        ot_type: otType,
+        multiplier: activeMultiplier,
+        hourly_rate: activeRate,
+        round_minutes: activeRound,
+        allowance_amount: activeAllowance,
+        ot_meal_amount: activeOtMeal,
+        note: note.trim() || null,
+      })
+      if (ok && !editing) {
+        setHoursText('')
+        setBreakText('0')
+        setNote('')
+        setAllowanceOverride(null)
+        setOtMealOverride(null)
+      }
+    } finally {
+      setBusy(false)
     }
   }
 
   async function saveAsSplit() {
-    if (!split) return
+    if (!split || !splitPreview || busy) return
+    if (splitPreview.ot.paidMinutes <= 0) {
+      return setInvalid(
+        `ชั่วโมง OT ส่วนเกิน (${splitPreview.ot.netMinutes} นาที) ไม่ถึงเกณฑ์ปัดเศษ ${activeRound} นาที`,
+      )
+    }
     setInvalid('')
     setBusy(true)
     const trimmedNote = note.trim()
-    const ok = await onSaveSplit([
-      {
-        entry_mode: entryMode,
-        start_at: split.holidayWork.startAt,
-        end_at: split.holidayWork.endAt,
-        break_minutes: split.holidayWork.breakMinutes,
-        ot_type: 'holiday_work',
-        multiplier: multiplierForType(settings, 'holiday_work'),
-        hourly_rate: activeRate,
-        round_minutes: activeRound,
-        allowance_amount: activeAllowance,
-        ot_meal_amount: 0,
-        note: trimmedNote ? `${trimmedNote} (ในเวลา)` : 'ทำงานวันหยุดในเวลาปกติ',
-      },
-      {
-        entry_mode: entryMode,
-        start_at: split.holidayOt.startAt,
-        end_at: split.holidayOt.endAt,
-        break_minutes: split.holidayOt.breakMinutes,
-        ot_type: 'holiday_ot',
-        multiplier: multiplierForType(settings, 'holiday_ot'),
-        hourly_rate: activeRate,
-        round_minutes: activeRound,
-        allowance_amount: 0,
-        ot_meal_amount: splitOtMeal,
-        note: trimmedNote ? `${trimmedNote} (OT วันหยุด)` : 'OT วันหยุดเกินเวลาปกติ',
-      },
-    ])
-    setBusy(false)
-    if (ok) {
-      setHoursText('')
-      setBreakText('0')
-      setNote('')
-      setAllowanceOverride(null)
-      setOtMealOverride(null)
+    try {
+      const ok = await onSaveSplit([
+        {
+          entry_mode: entryMode,
+          start_at: split.holidayWork.startAt,
+          end_at: split.holidayWork.endAt,
+          break_minutes: split.holidayWork.breakMinutes,
+          ot_type: 'holiday_work',
+          multiplier: multiplierForType(settings, 'holiday_work'),
+          hourly_rate: activeRate,
+          round_minutes: activeRound,
+          allowance_amount: activeAllowance,
+          ot_meal_amount: 0,
+          note: trimmedNote ? `${trimmedNote} (ในเวลา)` : 'ทำงานวันหยุดในเวลาปกติ',
+        },
+        {
+          entry_mode: entryMode,
+          start_at: split.holidayOt.startAt,
+          end_at: split.holidayOt.endAt,
+          break_minutes: split.holidayOt.breakMinutes,
+          ot_type: 'holiday_ot',
+          multiplier: multiplierForType(settings, 'holiday_ot'),
+          hourly_rate: activeRate,
+          round_minutes: activeRound,
+          allowance_amount: 0,
+          ot_meal_amount: splitOtMeal,
+          note: trimmedNote ? `${trimmedNote} (OT วันหยุด)` : 'OT วันหยุดเกินเวลาปกติ',
+        },
+      ])
+      if (ok) {
+        setHoursText('')
+        setBreakText('0')
+        setNote('')
+        setAllowanceOverride(null)
+        setOtMealOverride(null)
+      }
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -506,7 +517,7 @@ export default function OtForm({
           {busy ? 'กำลังบันทึก…' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ OT'}
         </button>
         {editing && (
-          <button type="button" className="btn-outline" onClick={onCancel}>ยกเลิก</button>
+          <button type="button" className="btn-outline" disabled={busy} onClick={onCancel}>ยกเลิก</button>
         )}
       </div>
     </form>

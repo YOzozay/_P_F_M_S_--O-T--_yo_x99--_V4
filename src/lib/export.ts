@@ -1,3 +1,4 @@
+import { recurringDueDateForMonth } from './recurring.ts'
 import type {
   BookOption,
   Category,
@@ -5,6 +6,8 @@ import type {
   InstallmentPlan,
   OtEntry,
   OtSettings,
+  RecurringObligation,
+  RecurringSettlement,
   SalaryHistoryItem,
   Transaction,
   WorkDay,
@@ -45,6 +48,8 @@ export interface FullBackupPayload {
   work_days: WorkDay[]
   installment_plans: InstallmentPlan[]
   installment_payments: InstallmentPayment[]
+  recurring_obligations?: RecurringObligation[]
+  recurring_settlements?: RecurringSettlement[]
 }
 
 export function formatBackupJson(payload: FullBackupPayload): string {
@@ -89,6 +94,67 @@ export function installmentsToCsv(
         Number(p.amount).toFixed(2),
         p.transaction_id ? 'จ่ายแล้ว' : p.paid_on ? 'จ่ายแล้ว (ย้อนหลัง)' : 'รอชำระ',
       ])
+    }
+  }
+  return buildCsv(header, body)
+}
+
+export function recurringToCsv(
+  plans: RecurringObligation[],
+  settlementsByPlan: Record<string, RecurringSettlement[]>,
+): string {
+  const header = [
+    'รายการประจำ',
+    'สถานะรายการ',
+    'ทุกวันที่',
+    'เริ่มนับเดือน',
+    'ยอดรายเดือนตั้งต้น(บาท)',
+    'รอบเดือน',
+    'วันครบกำหนด',
+    'ยอดจ่ายจริง(บาท)',
+    'สถานะรอบ',
+    'เงินต้นคงเหลือ(บาท)',
+    'MRR(%)',
+    'สูตรดอกเบี้ย',
+  ]
+  const body: (string | number | null)[][] = []
+  for (const plan of plans) {
+    const statusText = plan.is_active ? 'เปิดใช้งาน' : 'ปิดรายการ'
+    const baseCols: (string | number | null)[] = [
+      plan.title,
+      statusText,
+      plan.due_day,
+      plan.start_month,
+      Number(plan.monthly_amount).toFixed(2),
+    ]
+    const metaCols: (string | number | null)[] = [
+      plan.principal_remaining != null ? Number(plan.principal_remaining).toFixed(2) : '',
+      plan.mrr_rate != null ? Number(plan.mrr_rate).toFixed(3) : '',
+      plan.rate_formula ?? '',
+    ]
+    const rows = [...(settlementsByPlan[plan.id] ?? [])].sort((a, b) =>
+      a.cycle_month.localeCompare(b.cycle_month),
+    )
+    if (rows.length === 0) {
+      body.push([
+        ...baseCols,
+        plan.start_month,
+        recurringDueDateForMonth(plan.start_month, plan.due_day),
+        Number(plan.monthly_amount).toFixed(2),
+        'ยังไม่มีประวัติชำระ',
+        ...metaCols,
+      ])
+    } else {
+      for (const r of rows) {
+        body.push([
+          ...baseCols,
+          r.cycle_month,
+          recurringDueDateForMonth(r.cycle_month, plan.due_day),
+          Number(r.amount).toFixed(2),
+          r.transaction_id ? 'จ่ายแล้ว' : r.paid_on ? 'จ่ายแล้ว (นอกสมุด)' : 'รอชำระ',
+          ...metaCols,
+        ])
+      }
     }
   }
   return buildCsv(header, body)

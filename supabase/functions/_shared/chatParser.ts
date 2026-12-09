@@ -44,6 +44,14 @@ export interface ParserInstallmentPlan {
   nextDue: ParserInstallmentNextDue | null
 }
 
+export interface ParserRecurringPlan {
+  id: string
+  title: string
+  monthly_amount: number
+  due_day: number
+  nextDue: { cycle_month: string; due_date: string } | null
+}
+
 export interface ParseContext {
   today: string // YYYY-MM-DD (Asia/Bangkok)
   defaultBook: ParserBook | null
@@ -55,6 +63,7 @@ export interface ParseContext {
   existingOtMealDates?: string[]
   workDayDates?: string[]
   installmentPlans: ParserInstallmentPlan[]
+  recurringPlans?: ParserRecurringPlan[]
 }
 
 export interface TransactionDraftPayload {
@@ -105,10 +114,23 @@ export interface InstallmentDraftPayload {
   paid_on: string
 }
 
+export interface RecurringDraftPayload {
+  type: 'recurring_payment'
+  recurring_id: string
+  plan_title: string
+  cycle_month: string
+  due_date: string
+  amount: number
+  book_id: string
+  book_name: string
+  paid_on: string
+}
+
 export type ChatDraftPayload =
   | TransactionDraftPayload
   | OtDraftPayload
   | InstallmentDraftPayload
+  | RecurringDraftPayload
 
 export type ParseResult =
   | { kind: 'command'; command: 'link'; code?: string }
@@ -457,46 +479,121 @@ function parseOtCommand(text: string, ctx: ParseContext): ParseResult {
   }
 }
 
+type InstallmentOrRecurringMatch =
+  | { kind: 'installment'; plan: ParserInstallmentPlan }
+  | { kind: 'recurring'; plan: ParserRecurringPlan }
+
+function matchPayablePlans(
+  query: string,
+  installments: ParserInstallmentPlan[],
+  recurring: ParserRecurringPlan[],
+): InstallmentOrRecurringMatch[] {
+  const lowerQ = query.toLowerCase()
+  const all: InstallmentOrRecurringMatch[] = [
+    ...installments.map((plan) => ({ kind: 'installment' as const, plan })),
+    ...recurring.map((plan) => ({ kind: 'recurring' as const, plan })),
+  ]
+  const exact = all.filter((item) => item.plan.title.toLowerCase() === lowerQ)
+  if (exact.length > 0) return exact
+  return all.filter((item) => item.plan.title.toLowerCase().includes(lowerQ))
+}
+
 function parseInstallmentCommand(text: string, ctx: ParseContext): ParseResult {
-  const q = text.replace(/^จ่ายงวด/i, '').trim()
-  const activePlans = ctx.installmentPlans.filter((p) => p.nextDue !== null)
+  const q = text.replace(/^(?:จ่ายงวด|จ่ายบิล)/i, '').trim()
+  const recurringPlans = ctx.recurringPlans ?? []
+  const activeInstallments = ctx.installmentPlans.filter((p) => p.nextDue !== null)
+  const activeRecurring = recurringPlans.filter((p) => p.nextDue !== null)
 
   if (!q) {
-    if (activePlans.length === 0) {
-      return { kind: 'error', message: 'ยังไม่มีงวดผ่อนชำระที่ค้างจ่ายอยู่ในขณะนี้ครับ' }
+    if (activeInstallments.length === 0 && activeRecurring.length === 0) {
+      return { kind: 'error', message: 'ยังไม่มีงวดผ่อนชำระหรือบิลประจำที่ค้างจ่ายอยู่ในขณะนี้ครับ' }
     }
-    const choices = activePlans.slice(0, 5).map((p) => `• ${p.title} (งวด ${p.nextDue!.seq}/${p.months}: ฿${formatMoney(p.nextDue!.amount)})`).join('\n')
-    return { kind: 'question', message: `ต้องการจ่ายงวดของแผนไหนครับ พิมพ์เช่น "จ่ายงวด ชื่อแผน"\n${choices}` }
+    const choices = [
+      ...activeInstallments.map((p) => `• ${p.title} (งวด ${p.nextDue!.seq}/${p.months}: ฿${formatMoney(p.nextDue!.amount)})`),
+      ...activeRecurring.map((p) => `• ${p.title} (รอบ ${p.nextDue!.cycle_month}: ฿${formatMoney(p.monthly_amount)})`),
+    ]
+      .slice(0, 6)
+      .join('\n')
+    return { kind: 'question', message: `ต้องการจ่ายรายการไหนครับ พิมพ์เช่น "จ่ายงวด ชื่อรายการ" หรือ "จ่ายบิล ค่าไฟ 1600"\n${choices}` }
   }
 
-  const lowerQ = q.toLowerCase()
-  const exact = ctx.installmentPlans.filter((p) => p.title.toLowerCase() === lowerQ)
-  const matches =
-    exact.length > 0
-      ? exact
-      : ctx.installmentPlans.filter((p) => p.title.toLowerCase().includes(lowerQ))
+  let matches = matchPayablePlans(q, ctx.installmentPlans, recurringPlans)
+  let customAmount: number | null = null
+
+  // รองรับรูปแบบ "จ่ายบิล ค่าไฟ 1620" หรือ "จ่ายงวด บ้าน 15800" เมื่อชื่อเต็มไม่ตรงตรงตัว
+  if (matches.length === 0) {
+    const amtTail = /^(.+?)\s+([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)(?:\s*(?:บาท|฿))?$/.exec(q)
+    if (amtTail) {
+      const parsedAmt = parsePositiveNumber(amtTail[2])
+      if (parsedAmt !== null) {
+        const recOnly = matchPayablePlans(amtTail[1].trim(), [], recurringPlans)
+        if (recOnly.length > 0) {
+          matches = recOnly
+          customAmount = parsedAmt
+        }
+      }
+    }
+  }
 
   if (matches.length === 0) {
-    const names = activePlans.slice(0, 5).map((p) => `• ${p.title}`).join('\n')
+    const names = [
+      ...activeInstallments.map((p) => `• ${p.title}`),
+      ...activeRecurring.map((p) => `• ${p.title}`),
+    ]
+      .slice(0, 6)
+      .join('\n')
     return {
       kind: 'question',
       message: names
-        ? `ไม่พบแผนผ่อน "${q}" แผนที่ค้างจ่ายอยู่:\n${names}`
-        : `ไม่พบแผนผ่อน "${q}" และคุณยังไม่มีแผนผ่อนที่ค้างจ่าย`,
+        ? `ไม่พบรายการ "${q}" รายการที่ค้างจ่ายอยู่:\n${names}`
+        : `ไม่พบรายการ "${q}" และคุณยังไม่มีงวดผ่อนหรือบิลประจำที่ค้างจ่าย`,
     }
   }
 
   if (matches.length > 1) {
-    const list = matches.slice(0, 5).map((p) => `• ${p.title}`).join('\n')
-    return { kind: 'question', message: `พบหลายแผนที่ตรงกับ "${q}" กรุณาพิมพ์ชื่อให้เจาะจงขึ้น:\n${list}` }
+    const list = matches.slice(0, 5).map((m) => `• ${m.plan.title}`).join('\n')
+    return { kind: 'question', message: `พบหลายรายการที่ตรงกับ "${q}" กรุณาพิมพ์ชื่อให้เจาะจงขึ้น:\n${list}` }
   }
 
-  const plan = matches[0]
-  if (!plan.nextDue) {
-    return { kind: 'error', message: `แผน "${plan.title}" ชำระครบทั้ง ${plan.months} งวดแล้วครับ` }
-  }
+  const chosen = matches[0]
   if (!ctx.defaultBook) {
     return { kind: 'error', message: 'ไม่พบสมุดบัญชีที่แก้ไขได้สำหรับบันทึกรายจ่ายครับ' }
+  }
+
+  if (chosen.kind === 'recurring') {
+    const plan = chosen.plan
+    if (!plan.nextDue) {
+      return { kind: 'error', message: `รายการ "${plan.title}" ชำระรอบปัจจุบันครบแล้วครับ` }
+    }
+    const payAmt = customAmount ?? plan.monthly_amount
+    const payload: RecurringDraftPayload = {
+      type: 'recurring_payment',
+      recurring_id: plan.id,
+      plan_title: plan.title,
+      cycle_month: plan.nextDue.cycle_month,
+      due_date: plan.nextDue.due_date,
+      amount: payAmt,
+      book_id: ctx.defaultBook.id,
+      book_name: ctx.defaultBook.name,
+      paid_on: ctx.today,
+    }
+
+    return {
+      kind: 'draft',
+      payload,
+      summaryText: [
+        `🏠 จ่ายบิล / รายการประจำ`,
+        `รายการ: ${plan.title} (รอบ ${plan.nextDue.cycle_month})`,
+        `ยอดชำระ: ฿${formatMoney(payAmt)}`,
+        `ครบกำหนด: ${plan.nextDue.due_date} · จ่ายวันที่: ${ctx.today}`,
+        `ลงสมุด: ${ctx.defaultBook.name}`,
+      ].join('\n'),
+    }
+  }
+
+  const plan = chosen.plan
+  if (!plan.nextDue) {
+    return { kind: 'error', message: `แผน "${plan.title}" ชำระครบทั้ง ${plan.months} งวดแล้วครับ` }
   }
 
   const payload: InstallmentDraftPayload = {
@@ -648,7 +745,7 @@ export function parseMessage(rawText: string, ctx: ParseContext): ParseResult {
     return { kind: 'command', command: 'book', query: bookMatch[1]?.trim() }
   }
 
-  if (/^จ่ายงวด(?=$|\s)/i.test(text)) {
+  if (/^(?:จ่ายงวด|จ่ายบิล)(?=$|\s)/i.test(text)) {
     return parseInstallmentCommand(text, ctx)
   }
 

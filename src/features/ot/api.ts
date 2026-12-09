@@ -1,3 +1,10 @@
+import {
+  calculatePayrollSummary,
+  countTotalWorkedDays,
+  cycleDateRange,
+  summarizeOt,
+  type PayrollSummary,
+} from '../../lib/ot'
 import { supabase, unwrap } from '../../lib/supabase'
 import type { OtEntry, OtSettings, OtType, SalaryHistoryItem, WorkDay } from '../../lib/types'
 
@@ -89,6 +96,60 @@ export async function saveSalaryHistory(
 
 export async function deleteSalaryHistory(id: string): Promise<void> {
   unwrap(await supabase.from('salary_history').delete().eq('id', id).select('id').single())
+}
+
+export interface CyclePayrollSnapshot {
+  settings: OtSettings | null
+  cycle: string
+  range: { from: string; to: string } | null
+  entries: OtEntry[]
+  otSummary: ReturnType<typeof summarizeOt> | null
+  workedDays: number
+  payroll: PayrollSummary | null
+}
+
+/** โหลดการตั้งค่าเงินเดือน + OT + วันทำงาน และสรุปรายได้สุทธิของรอบที่ระบุ (ใช้ร่วมกันใน Dashboard & Ledger) */
+export async function loadCyclePayrollSnapshot(
+  userId: string,
+  cycleMonth: string,
+): Promise<CyclePayrollSnapshot> {
+  const [settings, salaryHistory] = await Promise.all([
+    getOtSettings(userId),
+    listSalaryHistory(userId),
+  ])
+  if (!settings) {
+    return {
+      settings: null,
+      cycle: cycleMonth,
+      range: null,
+      entries: [],
+      otSummary: null,
+      workedDays: 0,
+      payroll: null,
+    }
+  }
+
+  const range = cycleDateRange(cycleMonth, settings.cutoff_day)
+  const [entries, workDays] = await Promise.all([
+    listOtEntries(userId, range),
+    listWorkDays(userId, { from: range.from, to: range.to }),
+  ])
+  return {
+    settings,
+    cycle: cycleMonth,
+    range: { from: range.from, to: range.to },
+    entries,
+    otSummary: summarizeOt(entries),
+    workedDays: countTotalWorkedDays(entries, workDays),
+    payroll: calculatePayrollSummary({
+      settings,
+      entries,
+      cycleEndDate: range.to,
+      salaryHistory,
+      workDays,
+      daysMode: 'logged',
+    }),
+  }
 }
 
 export async function listOtEntries(

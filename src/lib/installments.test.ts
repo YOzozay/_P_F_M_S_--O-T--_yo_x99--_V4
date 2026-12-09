@@ -4,8 +4,11 @@ import {
   collectDuePayments,
   computePaymentDueDate,
   countInitialPaidMonthsBefore,
+  countUnpaidInRange,
   diffYmdDays,
   isInstallmentPaid,
+  parseInterestRate,
+  parseNonNegativeAmount,
   previewInstallmentSchedule,
   summarizeAllPlans,
   summarizePlan,
@@ -177,4 +180,56 @@ test('บันทึกงวดย้อนหลัง (paid_on) และ co
   assert.equal(s.nextDue?.seq, 36)
   assert.equal(s.nextDue?.due_date, '2026-12-20')
   assert.equal(collectDuePayments([s], '2026-12-07', 14).length, 1)
+})
+
+test('แผนค่างวดบ้านแบบปรับตาม MRR ใช้เงินต้นคงเหลือสรุปหนี้ และนับช่วงงวดค้างจ่ายได้ตรง', () => {
+  assert.equal(parseNonNegativeAmount('0'), 0)
+  assert.equal(parseNonNegativeAmount('2,850,000.50'), 2850000.5)
+  assert.equal(parseNonNegativeAmount('-10'), null)
+  assert.equal(parseInterestRate('6.80%'), 6.8)
+  assert.equal(parseInterestRate('7.055'), 7.055)
+  assert.equal(parseInterestRate('101'), null)
+
+  const house: InstallmentPlan = {
+    id: 'house',
+    user_id: 'u1',
+    title: 'สินเชื่อบ้าน ธอส.',
+    total_amount: 5400000,
+    months: 360,
+    first_due: '2024-01-25',
+    is_variable: true,
+    principal_remaining: 2850000,
+    mrr_rate: 6.8,
+    rate_formula: 'MRR - 1.50%',
+  }
+  const housePayments: InstallmentPayment[] = [
+    { id: 'h1', plan_id: 'house', seq: 1, due_date: '2024-01-25', amount: 15000, transaction_id: null, paid_on: '2024-01-25' },
+    { id: 'h2', plan_id: 'house', seq: 2, due_date: '2026-12-25', amount: 15000, transaction_id: null },
+    { id: 'h3', plan_id: 'house', seq: 3, due_date: '2027-01-25', amount: 15000, transaction_id: null },
+  ]
+  const car: InstallmentPlan = {
+    id: 'car',
+    user_id: 'u1',
+    title: 'ค่างวดรถ',
+    total_amount: 24440,
+    months: 2,
+    first_due: '2026-12-20',
+  }
+  const carPayments: InstallmentPayment[] = [
+    { id: 'c1', plan_id: 'car', seq: 1, due_date: '2026-12-20', amount: 12220, transaction_id: null },
+    { id: 'c2', plan_id: 'car', seq: 2, due_date: '2027-01-20', amount: 12220, transaction_id: null },
+  ]
+
+  const sHouse = summarizePlan(house, housePayments, '2026-12-08')
+  const sCar = summarizePlan(car, carPayments, '2026-12-08')
+
+  assert.equal(sHouse.remainingAmount, 30000)
+  assert.equal(sHouse.effectiveRemainingDebt, 2850000)
+  assert.equal(sHouse.hasPrincipalOverride, true)
+  assert.equal(countUnpaidInRange(housePayments, 1, 3), 2)
+  assert.equal(countUnpaidInRange(housePayments, 3, 3), 1)
+
+  const all = summarizeAllPlans([sHouse, sCar], '2026-12-08', 7)
+  assert.equal(all.principalOverrideCount, 1)
+  assert.equal(all.totalRemainingAmount, 2874440)
 })

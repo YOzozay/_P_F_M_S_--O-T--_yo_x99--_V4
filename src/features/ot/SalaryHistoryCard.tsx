@@ -17,6 +17,7 @@ export default function SalaryHistoryCard({ userId, onLatestSalaryChanged }: Pro
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -63,13 +64,17 @@ export default function SalaryHistoryCard({ userId, onLatestSalaryChanged }: Pro
   }
 
   async function remove(id: string) {
+    if (deletingId) return
     if (!window.confirm('ลบประวัติเงินเดือนนี้?')) return
     setError('')
+    setDeletingId(id)
     try {
       await api.deleteSalaryHistory(id)
       setRows((list) => list.filter((item) => item.id !== id))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -137,8 +142,13 @@ export default function SalaryHistoryCard({ userId, onLatestSalaryChanged }: Pro
                   {item.note && <small className="text-muted"> · {item.note}</small>}
                 </div>
                 <strong className="income">฿{baht(Number(item.monthly_salary))}</strong>
-                <button type="button" className="btn-danger" onClick={() => remove(item.id)}>
-                  ลบ
+                <button
+                  type="button"
+                  className="btn-danger"
+                  disabled={deletingId !== null}
+                  onClick={() => void remove(item.id)}
+                >
+                  {deletingId === item.id ? 'กำลังลบ…' : 'ลบ'}
                 </button>
               </li>
             ))}

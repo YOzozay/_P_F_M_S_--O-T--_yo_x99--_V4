@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAmount, summarize } from './money.ts'
+import { formatBaht, formatBahtSigned, parseAmount, summarize } from './money.ts'
 import { monthRange, todayBangkok } from './date.ts'
 
 test('parseAmount', () => {
@@ -18,4 +18,12 @@ test('monthRange ข้ามปี', () => {
 })
 test('todayBangkok ใช้เวลาไทย', () => {
   assert.equal(todayBangkok(new Date('2026-11-30T18:00:00Z')), '2026-12-01')
+})
+test('formatBaht และ formatBahtSigned แสดงค่าบวก ลบ (-0 safe) และ 0 ได้ถูกต้อง', () => {
+  assert.equal(formatBaht(1250.5), '฿1,250.50')
+  assert.equal(formatBaht(-3480.4), '−฿3,480.40')
+  assert.equal(formatBaht(-0.001), '฿0.00')
+  assert.equal(formatBahtSigned(18785.13), '+฿18,785.13')
+  assert.equal(formatBahtSigned(-500), '−฿500.00')
+  assert.equal(formatBahtSigned(0), '฿0.00')
 })

@@ -44,6 +44,8 @@ export default function OtPage({ user, onOpenSettings }: Props) {
   const [rows, setRows] = useState<OtEntry[]>([])
   const [workDays, setWorkDays] = useState<WorkDay[]>([])
   const [loading, setLoading] = useState(true)
+  const [deletingWorkDayIds, setDeletingWorkDayIds] = useState<Set<string>>(() => new Set())
+  const [deletingOtIds, setDeletingOtIds] = useState<Set<string>>(() => new Set())
   const [editing, setEditing] = useState<OtEntry | null>(null)
   const [error, setError] = useState('')
   const request = useRef(0)
@@ -91,8 +93,6 @@ export default function OtPage({ user, onOpenSettings }: Props) {
       }
     } catch (e) {
       if (mine === request.current) {
-        setRows([])
-        setWorkDays([])
         fail(e)
       }
     } finally {
@@ -130,6 +130,38 @@ export default function OtPage({ user, onOpenSettings }: Props) {
     }
   }
 
+  async function handleDeleteWorkDay(id: string) {
+    if (deletingWorkDayIds.has(id)) return
+    setDeletingWorkDayIds((prev) => new Set(prev).add(id))
+    try {
+      await run(() => api.deleteWorkDay(id))
+    } finally {
+      setDeletingWorkDayIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  async function handleDeleteOtEntry(entry: OtEntry) {
+    if (deletingOtIds.has(entry.id)) return
+    if (!window.confirm('ลบรายการ OT นี้?')) return
+    setDeletingOtIds((prev) => new Set(prev).add(entry.id))
+    try {
+      const ok = await run(() => api.deleteOtEntry(entry.id))
+      if (ok && editing?.id === entry.id) {
+        setEditing(null)
+      }
+    } finally {
+      setDeletingOtIds((prev) => {
+        const next = new Set(prev)
+        next.delete(entry.id)
+        return next
+      })
+    }
+  }
+
   if (settings === undefined) {
     return (
       <div className="card empty-state">
@@ -162,11 +194,16 @@ export default function OtPage({ user, onOpenSettings }: Props) {
   const groups = groupEntriesByCycle(rows, settings.cutoff_day)
 
   const loggedWorkDays = countTotalWorkedDays(rows, workDays)
-  const parsedWorkingDays = Number(workingDaysInput)
-  const validCustomDays =
-    workingDaysInput.trim() !== '' && Number.isFinite(parsedWorkingDays) && parsedWorkingDays >= 0 && parsedWorkingDays <= 31
-      ? parsedWorkingDays
-      : Number(settings.working_days_per_cycle)
+  const trimmedWorkingDays = workingDaysInput.trim()
+  const parsedWorkingDays = Number(trimmedWorkingDays)
+  const isCustomDaysValid =
+    trimmedWorkingDays !== '' &&
+    Number.isFinite(parsedWorkingDays) &&
+    parsedWorkingDays >= 0 &&
+    parsedWorkingDays <= 31
+  const validCustomDays = isCustomDaysValid
+    ? parsedWorkingDays
+    : Number(settings.working_days_per_cycle)
 
   const payroll = scope === 'cycle' && selectedRange
     ? calculatePayrollSummary({
@@ -364,18 +401,26 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                     </button>
                   </div>
                   {daysMode === 'custom' && (
-                    <label className="payroll-days-input">
-                      <span>วันทำงานรอบนี้</span>
-                      <input
-                        className="input-base"
-                        type="number"
-                        min="0"
-                        max="31"
-                        step="0.5"
-                        value={workingDaysInput}
-                        onChange={(e) => setWorkingDaysInput(e.target.value)}
-                      />
-                    </label>
+                    <>
+                      <label className="payroll-days-input">
+                        <span>วันทำงานรอบนี้</span>
+                        <input
+                          className="input-base"
+                          type="number"
+                          min="0"
+                          max="31"
+                          step="0.5"
+                          value={workingDaysInput}
+                          aria-invalid={!isCustomDaysValid}
+                          onChange={(e) => setWorkingDaysInput(e.target.value)}
+                        />
+                      </label>
+                      {!isCustomDaysValid && (
+                        <small className="expense" role="alert">
+                          กรุณาระบุวันทำงาน 0–31 วัน (คำนวณด้วยค่าเริ่มต้น {Number(settings.working_days_per_cycle)} วัน)
+                        </small>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -425,7 +470,9 @@ export default function OtPage({ user, onOpenSettings }: Props) {
 
                 <div className="payroll-net">
                   <span>รายได้สุทธิประมาณการ (Net)</span>
-                  <strong>฿{baht(payroll.netIncome)}</strong>
+                  <strong className={payroll.netIncome < 0 ? 'expense' : undefined}>
+                    {payroll.netIncome < 0 ? '−' : ''}฿{baht(Math.abs(payroll.netIncome))}
+                  </strong>
                 </div>
               </div>
             </section>
@@ -444,7 +491,8 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                     <button
                       type="button"
                       aria-label={`ลบวันทำงานปกติ ${w.work_date}`}
-                      onClick={() => run(() => api.deleteWorkDay(w.id))}
+                      disabled={deletingWorkDayIds.has(w.id)}
+                      onClick={() => void handleDeleteWorkDay(w.id)}
                     >
                       ×
                     </button>
@@ -549,6 +597,7 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                             <button
                               type="button"
                               className="btn-link"
+                              disabled={deletingOtIds.has(entry.id)}
                               onClick={() => {
                                 setEditing(entry)
                                 if (window.innerWidth < 1120) window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -559,13 +608,10 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                             <button
                               type="button"
                               className="btn-danger"
-                              onClick={() => {
-                                if (!window.confirm('ลบรายการ OT นี้?')) return
-                                if (editing?.id === entry.id) setEditing(null)
-                                run(() => api.deleteOtEntry(entry.id))
-                              }}
+                              disabled={deletingOtIds.has(entry.id)}
+                              onClick={() => void handleDeleteOtEntry(entry)}
                             >
-                              ลบ
+                              {deletingOtIds.has(entry.id) ? 'กำลังลบ…' : 'ลบ'}
                             </button>
                           </div>
                         </li>

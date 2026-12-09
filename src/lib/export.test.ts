@@ -1,14 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { topExpenseCategories } from './dashboard.ts'
+import {
+  summarizeMonthInstallments,
+  summarizeMonthlyCashflow,
+  topExpenseCategories,
+} from './dashboard.ts'
+import { summarizePlan } from './installments.ts'
 import {
   buildCsv,
   csvCell,
   formatBackupJson,
   installmentsToCsv,
+  recurringToCsv,
   transactionsToCsv,
 } from './export.ts'
-import type { BookOption, Category, InstallmentPayment, InstallmentPlan, Transaction } from './types.ts'
+import type {
+  BookOption,
+  Category,
+  InstallmentPayment,
+  InstallmentPlan,
+  RecurringObligation,
+  RecurringSettlement,
+  Transaction,
+} from './types.ts'
 
 test('csvCell ป้องกัน Excel formula injection และ escape เครื่องหมายคำพูด', () => {
   assert.equal(csvCell('=SUM(A1:A2)'), '"\'=SUM(A1:A2)"')
@@ -63,6 +77,32 @@ test('transactionsToCsv และ installmentsToCsv ส่งออก UTF-8 BOM
 
   const csv = buildCsv(['A'], [['ok']])
   assert.equal(csv, '\uFEFF"A"\r\n"ok"')
+
+  const recPlans: RecurringObligation[] = [
+    {
+      id: 'rec1',
+      user_id: 'u1',
+      title: 'ค่างวดบ้าน',
+      monthly_amount: 15500,
+      due_day: 25,
+      start_month: '2026-12',
+      principal_remaining: 2850000,
+      mrr_rate: 6.8,
+      rate_formula: 'MRR - 1.50%',
+      is_active: true,
+    },
+  ]
+  const recSettlements: Record<string, RecurringSettlement[]> = {
+    rec1: [
+      { id: 'rs1', recurring_id: 'rec1', cycle_month: '2026-12', amount: 15500, transaction_id: 'tx1', paid_on: null },
+    ],
+  }
+  const recCsv = recurringToCsv(recPlans, recSettlements)
+  assert.ok(recCsv.startsWith('\uFEFF'))
+  assert.ok(recCsv.includes('"ค่างวดบ้าน"'))
+  assert.ok(recCsv.includes('"2026-12-25"'))
+  assert.ok(recCsv.includes('"2850000.00"'))
+  assert.ok(recCsv.includes('"MRR - 1.50%"'))
 })
 
 test('formatBackupJson แปลงข้อมูลทั้งหมดเป็น JSON ที่อ่านได้', () => {
@@ -102,4 +142,87 @@ test('topExpenseCategories จัดอันดับหมวดรายจ�
   assert.equal(top[0].amount, 300)
   assert.equal(top[0].pct, 60)
   assert.equal(top[2].name, 'ไม่ระบุหมวด')
+})
+
+test('summarizeMonthInstallments และ summarizeMonthlyCashflow คำนวณเงินเดือนอัตโนมัติและยอดติดลบที่ต้องหาเพิ่ม', () => {
+  const carPlan: InstallmentPlan = {
+    id: 'car',
+    user_id: 'u1',
+    title: 'กสิกรไทย ลีสซิ่ง',
+    total_amount: 1026480,
+    months: 84,
+    first_due: '2024-01-20',
+  }
+  const insPlan: InstallmentPlan = {
+    id: 'ins',
+    user_id: 'u1',
+    title: 'ประกันรถ civic',
+    total_amount: 20455.3,
+    months: 10,
+    first_due: '2026-12-31',
+  }
+
+  const sCar = summarizePlan(
+    carPlan,
+    [
+      { id: 'c35', plan_id: 'car', seq: 35, due_date: '2026-11-20', amount: 12220, transaction_id: null, paid_on: '2026-11-20' },
+      { id: 'c36', plan_id: 'car', seq: 36, due_date: '2026-12-20', amount: 12220, transaction_id: null },
+      { id: 'c37', plan_id: 'car', seq: 37, due_date: '2027-01-20', amount: 12220, transaction_id: null },
+    ],
+    '2026-12-08',
+  )
+  const sIns = summarizePlan(
+    insPlan,
+    [
+      { id: 'i1', plan_id: 'ins', seq: 1, due_date: '2026-12-31', amount: 2045.53, transaction_id: null },
+    ],
+    '2026-12-08',
+  )
+
+  const monthInst = summarizeMonthInstallments([sCar, sIns], '2026-12', '2026-12-08')
+  assert.equal(monthInst.dueInMonthCount, 2)
+  assert.equal(monthInst.totalPendingAmount, 14265.53)
+
+  // รายได้พอจ่าย (18,785.13 - 14,265.53 = +4,519.60)
+  const surplus = summarizeMonthlyCashflow({
+    ledgerIncome: 0,
+    ledgerExpense: 0,
+    autoSalaryNet: 18785.13,
+    unpaidInstallments: monthInst.totalPendingAmount,
+    includeAutoSalary: true,
+    includeInstallments: true,
+  })
+  assert.equal(surplus.totalIncome, 18785.13)
+  assert.equal(surplus.totalOutflow, 14265.53)
+  assert.equal(surplus.netBalance, 4519.6)
+  assert.equal(surplus.shortfallAmount, 0)
+  assert.equal(surplus.rawExpenseRatio, 76)
+
+  // รายจ่าย + ค่างวด เกินรายได้สุทธิ -> ติดลบเป็นยอดที่ต้องหาเพิ่ม
+  const deficit = summarizeMonthlyCashflow({
+    ledgerIncome: 0,
+    ledgerExpense: 6000,
+    autoSalaryNet: 18785.13,
+    unpaidInstallments: monthInst.totalPendingAmount,
+    includeAutoSalary: true,
+    includeInstallments: true,
+  })
+  assert.equal(deficit.netBalance, -1480.4)
+  assert.equal(deficit.shortfallAmount, 1480.4)
+  assert.equal(deficit.rawExpenseRatio, 108)
+  assert.equal(deficit.barWidth, 100)
+  assert.equal(deficit.isExpenseHigh, true)
+
+  // กรณี Net ประมาณการเองติดลบ
+  const negNet = summarizeMonthlyCashflow({
+    ledgerIncome: 0,
+    ledgerExpense: 500,
+    autoSalaryNet: -200,
+    unpaidInstallments: 0,
+    includeAutoSalary: true,
+    includeInstallments: true,
+  })
+  assert.equal(negNet.totalIncome, -200)
+  assert.equal(negNet.netBalance, -700)
+  assert.equal(negNet.shortfallAmount, 700)
 })

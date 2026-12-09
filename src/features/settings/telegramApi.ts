@@ -47,12 +47,14 @@ export async function getTelegramLinkStatus(userId: string): Promise<{
 
 export async function createTelegramLinkCode(userId: string): Promise<LinkCodeState> {
   const code = generateCode6()
-  await supabase
-    .from('link_codes')
-    .delete()
-    .eq('user_id', userId)
-    .eq('provider', 'telegram')
-    .is('used_at', null)
+  unwrap(
+    await supabase
+      .from('link_codes')
+      .delete()
+      .eq('user_id', userId)
+      .eq('provider', 'telegram')
+      .is('used_at', null),
+  )
 
   return unwrap(
     await supabase

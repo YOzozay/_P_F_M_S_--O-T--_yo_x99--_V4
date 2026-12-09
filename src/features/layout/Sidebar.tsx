@@ -6,20 +6,21 @@ interface Props {
   onSelect: (tab: TabId) => void
   email: string
   onSignOut: () => void
+  signingOut?: boolean
 }
 
-export default function Sidebar({ active, onSelect, email, onSignOut }: Props) {
+export default function Sidebar({ active, onSelect, email, onSignOut, signingOut = false }: Props) {
   return (
-    <aside className="sidebar" aria-label="เมนูหลัก">
+    <aside className="sidebar">
       <div className="sidebar-brand">
         <div className="brand-badge" aria-hidden="true">฿</div>
         <div>
           <strong>OT &amp; การเงิน</strong>
-          <small className="text-muted">Supabase · RLS</small>
+          <small className="text-muted">รายรับจ่าย · OT · ผ่อนชำระ</small>
         </div>
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" aria-label="เมนูหลัก">
         {NAV_ITEMS.map((item) => {
           const isActive = active === item.id
           return (
@@ -32,7 +33,6 @@ export default function Sidebar({ active, onSelect, email, onSignOut }: Props) {
             >
               <NavIcon id={item.id} />
               <span>{item.label}</span>
-              {item.phase && <small className="nav-phase">{item.phase}</small>}
             </button>
           )
         })}
@@ -43,8 +43,8 @@ export default function Sidebar({ active, onSelect, email, onSignOut }: Props) {
           <small className="text-muted">บัญชีที่เข้าสู่ระบบ</small>
           <span title={email}>{email}</span>
         </div>
-        <button type="button" className="btn-outline full" onClick={onSignOut}>
-          ออกจากระบบ
+        <button type="button" className="btn-outline full" onClick={onSignOut} disabled={signingOut}>
+          {signingOut ? 'กำลังออก…' : 'ออกจากระบบ'}
         </button>
       </div>
     </aside>

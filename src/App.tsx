@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import type { Session } from '@supabase/supabase-js'
@@ -20,10 +20,18 @@ function capturePendingInvite(): string | null {
   if (typeof window === 'undefined') return null
   const fromPath = extractInviteIdFromPath(window.location.pathname)
   if (fromPath) {
-    localStorage.setItem(PENDING_INVITE_STORAGE_KEY, fromPath)
+    try {
+      localStorage.setItem(PENDING_INVITE_STORAGE_KEY, fromPath)
+    } catch {
+      /* ignore storage errors */
+    }
     return fromPath
   }
-  return localStorage.getItem(PENDING_INVITE_STORAGE_KEY)
+  try {
+    return localStorage.getItem(PENDING_INVITE_STORAGE_KEY)
+  } catch {
+    return null
+  }
 }
 
 export default function App() {
@@ -33,7 +41,14 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
-    localStorage.setItem('theme', theme)
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'dark' ? '#0f172a' : '#2563eb')
+    try {
+      localStorage.setItem('theme', theme)
+    } catch {
+      /* ignore storage errors */
+    }
   }, [theme])
 
   useEffect(() => {
@@ -44,6 +59,7 @@ export default function App() {
   }, [])
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  const handleInviteDone = useCallback(() => setPendingInviteId(null), [])
 
   let body
   if (!configured) {
@@ -57,19 +73,25 @@ export default function App() {
   } else if (session === undefined) {
     body = (
       <main className="status-page">
-        <p className="text-muted">กำลังโหลด…</p>
+        <div className="card" role="status" aria-live="polite">
+          <p className="text-muted" style={{ margin: 0 }}>กำลังโหลด…</p>
+        </div>
       </main>
     )
   } else if (!session) {
     body = <Login hasPendingInvite={Boolean(pendingInviteId)} />
   } else {
     body = (
-      <ErrorBoundary resetKey={session.user.id}>
+      <ErrorBoundary
+        resetKey={session.user.id}
+        fullPage
+        onSignOut={() => { void supabase.auth.signOut() }}
+      >
         <AppShell
           key={session.user.id}
           user={session.user}
           pendingInviteId={pendingInviteId}
-          onInviteHandled={() => setPendingInviteId(null)}
+          onInviteHandled={handleInviteDone}
         />
       </ErrorBoundary>
     )
@@ -82,6 +104,7 @@ export default function App() {
         theme={{
           fontFamily: "'Noto Sans Thai', system-ui, -apple-system, sans-serif",
           primaryColor: 'blue',
+          primaryShade: { light: 7, dark: 8 },
           defaultRadius: 'md',
         }}
       >

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="th" suppressHydrationWarning>
+<html lang="th">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -17,10 +17,15 @@
     />
     <script>
       (function () {
-        var saved = localStorage.getItem('theme')
+        var saved = null
+        try {
+          saved = localStorage.getItem('theme')
+        } catch (e) {}
         var dark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
         document.documentElement.setAttribute('data-mantine-color-scheme', dark ? 'dark' : 'light')
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', dark ? '#0f172a' : '#2563eb')
       })()
     </script>
   </head>

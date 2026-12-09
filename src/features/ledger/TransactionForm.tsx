@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { parseAmount } from '../../lib/money'
 import { todayBangkok } from '../../lib/date'
 import type { Category, Kind, Transaction } from '../../lib/types'
@@ -13,7 +13,7 @@ interface Props {
   onAddCategory: (name: string, kind: Kind) => Promise<Category | null>
 }
 
-/** parent ใส่ key={editing?.id} เพื่อ reset state เมื่อสลับรายการ */
+/** parent ใส่ key={`${bookId}:${editing?.id ?? 'new'}`} เพื่อ reset state เมื่อสลับสมุดหรือรายการ */
 export default function TransactionForm({ categories, editing, onSave, onCancel, onAddCategory }: Props) {
   const [kind, setKind] = useState<Kind>(editing?.kind ?? 'expense')
   const [amount, setAmount] = useState(editing ? String(editing.amount) : '')
@@ -22,29 +22,46 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
   const [note, setNote] = useState(editing?.note ?? '')
   const [invalid, setInvalid] = useState('')
   const [busy, setBusy] = useState(false)
+  const [addingCat, setAddingCat] = useState(false)
+  const kindRef = useRef<Kind>(kind)
+  kindRef.current = kind
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (busy || addingCat) return
     const value = parseAmount(amount)
     if (value === null) return setInvalid('จำนวนเงินต้องมากกว่า 0 และมีทศนิยมไม่เกิน 2 ตำแหน่ง')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setInvalid('กรุณาเลือกวันที่ให้ถูกต้อง')
     setInvalid('')
     setBusy(true)
-    const ok = await onSave({
-      kind, amount: value, occurred_on: date,
-      category_id: categoryId || null, note: note.trim() || null,
-    })
-    setBusy(false)
-    if (ok && !editing) {
-      setAmount('')
-      setNote('')
+    try {
+      const ok = await onSave({
+        kind, amount: value, occurred_on: date,
+        category_id: categoryId || null, note: note.trim() || null,
+      })
+      if (ok && !editing) {
+        setAmount('')
+        setNote('')
+      }
+    } finally {
+      setBusy(false)
     }
   }
 
   async function newCategory() {
+    if (busy || addingCat) return
+    const requestedKind = kind
     const name = window.prompt('ชื่อหมวดหมู่ใหม่')?.trim()
     if (!name) return
-    const created = await onAddCategory(name, kind)
-    if (created) setCategoryId(created.id)
+    setAddingCat(true)
+    try {
+      const created = await onAddCategory(name, requestedKind)
+      if (created && kindRef.current === requestedKind) {
+        setCategoryId(created.id)
+      }
+    } finally {
+      setAddingCat(false)
+    }
   }
 
   return (
@@ -61,6 +78,7 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
             key={k}
             data-kind={k}
             aria-pressed={kind === k}
+            disabled={busy}
             onClick={() => { setKind(k); setCategoryId('') }}
           >
             {k === 'expense' ? 'รายจ่าย' : 'รายรับ'}
@@ -77,13 +95,14 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
+            disabled={busy}
             required
           />
         </span>
       </label>
 
       <div className="form-row-2">
-        <DatePickerField label="วันที่" value={date} onChange={setDate} required />
+        <DatePickerField label="วันที่" value={date} onChange={setDate} disabled={busy} required />
 
         <label>หมวดหมู่
           <span className="row">
@@ -91,13 +110,16 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
               className="select-base"
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
+              disabled={busy}
             >
               <option value="">ไม่ระบุ</option>
               {categories.filter((c) => c.kind === kind).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            <button type="button" className="btn-outline" onClick={newCategory}>+ หมวด</button>
+            <button type="button" className="btn-outline" disabled={busy || addingCat} onClick={newCategory}>
+              {addingCat ? '…' : '+ หมวด'}
+            </button>
           </span>
         </label>
       </div>
@@ -109,17 +131,18 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
           onChange={(e) => setNote(e.target.value)}
           placeholder="เช่น ค่าเดินทาง, ค่าอาหาร…"
           maxLength={200}
+          disabled={busy}
         />
       </label>
 
       {invalid && <p className="error-banner" role="alert">{invalid}</p>}
 
       <div className="row">
-        <button className="btn-primary full" disabled={busy}>
+        <button className="btn-primary full" disabled={busy || addingCat}>
           {busy ? 'กำลังบันทึก…' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ'}
         </button>
         {editing && (
-          <button type="button" className="btn-outline" onClick={onCancel}>ยกเลิก</button>
+          <button type="button" className="btn-outline" disabled={busy} onClick={onCancel}>ยกเลิก</button>
         )}
       </div>
     </form>

@@ -122,7 +122,7 @@ export default function OtSettingsCard({ userId, externalSalary, onSaved, onGoTo
     }
     const hours_per_day = parseRange(hoursPerDay, 0.5, 24)
     if (hours_per_day === null) {
-      return setError('ชั่วโมงทำงานต่อวันต้องมากกว่า 0 และไม่เกิน 24 ชั่วโมง')
+      return setError('ชั่วโมงทำงานต่อวันต้องอยู่ระหว่าง 0.5 ถึง 24 ชั่วโมง')
     }
     const cutoff = Number(cutoffDay)
     if (!Number.isInteger(cutoff) || cutoff < 1 || cutoff > 31) {
@@ -473,7 +473,7 @@ export default function OtSettingsCard({ userId, externalSalary, onSaved, onGoTo
 
       <div className="ot-preview-box">
         <div>
-          <small className="text-muted">ค่าจ้าง/ชม. ({parsedSalary > 0 ? `${baht(parsedSalary)} ÷ ${parsedDivisor} ÷ ${parsedHours}` : '—'})</small>
+          <small className="text-muted">ค่าจ้าง/ชม. ({parsedSalary > 0 && parsedDivisor > 0 && parsedHours > 0 ? `${baht(parsedSalary)} ÷ ${parsedDivisor} ÷ ${parsedHours}` : '—'})</small>
           <strong>{previewRate > 0 ? `${baht(previewRate)} บาท/ชม.` : '—'}</strong>
         </div>
         <div>
