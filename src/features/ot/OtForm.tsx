@@ -31,6 +31,11 @@ interface Props {
 }
 
 const OT_TYPES: OtType[] = ['workday_ot', 'holiday_work', 'holiday_ot']
+const OT_TYPE_SHORT: Record<OtType, string> = {
+  workday_ot: 'OT วันทำงาน',
+  holiday_work: 'วันหยุด (ปกติ)',
+  holiday_ot: 'OT วันหยุด',
+}
 const HOUR_PRESETS = ['1', '1.5', '2', '2.5', '3', '4', '8'] as const
 
 function hasOtherFieldOnDate(
@@ -78,6 +83,7 @@ export default function OtForm({
   )
   const [invalid, setInvalid] = useState('')
   const [busy, setBusy] = useState(false)
+  const [extraOpen, setExtraOpen] = useState(Boolean(editing))
 
   function handleTypeSelect(nextType: OtType) {
     setOtType(nextType)
@@ -299,31 +305,42 @@ export default function OtForm({
     }
   }
 
+  const warningText = [
+    otherAllowanceExists ? `วันที่ ${startDate} มีรายการอื่นรวมอาหาร Normal/น้ำมันแล้ว` : '',
+    !otherAllowanceExists && hasQuickWorkDay ? `วันที่ ${startDate} กดลงวันทำงานปกติไว้แล้ว (หากติ๊กเพิ่ม ระบบจะไม่นับซ้ำ)` : '',
+    otherOtMealExists ? `วันที่ ${startDate} มีรายการอื่นรวมอาหาร OT แล้ว` : '',
+    !otherOtMealExists && canToggleOtMeal && baseCalc?.valid && !meetsOtMealThreshold
+      ? `ชั่วโมง OT ยังไม่ถึงเกณฑ์ ${thresholdHours} ชม.`
+      : '',
+  ].filter(Boolean).join(' · ')
+
+  const hasExtras = canToggleAllowance || canToggleOtMeal || Boolean(editing)
+  const welfareTotal = activeAllowance + activeOtMeal
+
   return (
-    <form onSubmit={submit} className="card form">
+    <form onSubmit={submit} className="card form ot-form">
       <div className="form-title">
         <h2>{editing ? 'แก้ไขรายการ OT' : 'บันทึก OT'}</h2>
         {editing && <span className="badge">กำลังแก้ไข</span>}
+        <div className="segmented segmented-sm" role="group" aria-label="รูปแบบการกรอก">
+          <button
+            type="button"
+            aria-pressed={entryMode === 'hours'}
+            onClick={() => { setEntryMode('hours'); setInvalid('') }}
+          >
+            ชั่วโมง
+          </button>
+          <button
+            type="button"
+            aria-pressed={entryMode === 'time'}
+            onClick={() => { setEntryMode('time'); setInvalid('') }}
+          >
+            เวลาเริ่ม–เลิก
+          </button>
+        </div>
       </div>
 
-      <div className="segmented" role="group" aria-label="รูปแบบการกรอก">
-        <button
-          type="button"
-          aria-pressed={entryMode === 'hours'}
-          onClick={() => { setEntryMode('hours'); setInvalid('') }}
-        >
-          กรอกชั่วโมง
-        </button>
-        <button
-          type="button"
-          aria-pressed={entryMode === 'time'}
-          onClick={() => { setEntryMode('time'); setInvalid('') }}
-        >
-          ระบุเวลาเริ่ม–เลิก
-        </button>
-      </div>
-
-      <div className="ot-type-grid" role="group" aria-label="ประเภท OT">
+      <div className="ot-type-grid ot-type-grid-compact" role="group" aria-label="ประเภท OT">
         {OT_TYPES.map((t) => {
           const rate = editing && !useCurrentRates && t === editing.ot_type
             ? Number(editing.multiplier)
@@ -332,50 +349,78 @@ export default function OtForm({
             <button
               type="button"
               key={t}
+              data-ot-type={t}
               aria-pressed={otType === t}
+              aria-label={`${OT_TYPE_LABEL[t]} ${rate}x`}
+              title={OT_TYPE_LABEL[t]}
               onClick={() => handleTypeSelect(t)}
               className="ot-type-btn"
             >
-              <span>{OT_TYPE_LABEL[t]}</span>
+              <span>{OT_TYPE_SHORT[t]}</span>
               <small>{rate}x</small>
             </button>
           )
         })}
       </div>
 
-      <DatePickerField
-        label={entryMode === 'hours' ? 'วันที่' : 'วันที่เริ่ม'}
-        value={startDate}
-        onChange={handleDateChange}
-        required
-      />
-
       {entryMode === 'hours' ? (
-        <label>จำนวนชั่วโมง
-          <input
-            className="input-base"
-            inputMode="decimal"
-            value={hoursText}
-            onChange={(e) => setHoursText(e.target.value)}
-            placeholder="เช่น 2 หรือ 2.5"
-            required
-          />
-          <span className="preset-row">
+        <>
+          <div className="ot-field-row">
+            <DatePickerField
+              label="วันที่"
+              value={startDate}
+              onChange={handleDateChange}
+              required
+            />
+            <label>จำนวนชั่วโมง
+              <input
+                className="input-base"
+                inputMode="decimal"
+                value={hoursText}
+                onChange={(e) => setHoursText(e.target.value)}
+                placeholder="เช่น 2.5"
+                aria-describedby="ot-hour-presets"
+                required
+              />
+            </label>
+          </div>
+          <div className="preset-row ot-hour-presets" id="ot-hour-presets" role="group" aria-label="เลือกชั่วโมงด่วน">
             {HOUR_PRESETS.map((h) => (
               <button
                 type="button"
                 key={h}
                 className={`btn-chip ${hoursText === h ? 'active' : ''}`}
+                aria-pressed={hoursText === h}
                 onClick={() => setHoursText(h)}
               >
                 {h} ชม.
               </button>
             ))}
-          </span>
-        </label>
+          </div>
+        </>
       ) : (
         <>
-          <div className="form-row-2">
+          <div className="ot-field-row">
+            <DatePickerField
+              label="วันที่เริ่ม"
+              value={startDate}
+              onChange={handleDateChange}
+              required
+            />
+            <label>พัก (นาที)
+              <input
+                className="input-base"
+                type="number"
+                min="0"
+                max="720"
+                step="1"
+                value={breakText}
+                onChange={(e) => setBreakText(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+          <div className="ot-field-row">
             <Time24Field label="เวลาเริ่ม" value={startTime} onChange={setStartTime} />
             <Time24Field label="เวลาเลิก" value={endTime} onChange={setEndTime} />
           </div>
@@ -385,112 +430,78 @@ export default function OtForm({
               กะข้ามเที่ยงคืน: นับถึงวันที่ {shift.endDate} เวลา {endTime} น.
             </p>
           )}
-
-          <label>เวลาพัก (นาที)
-            <input
-              className="input-base"
-              type="number"
-              min="0"
-              max="720"
-              step="1"
-              value={breakText}
-              onChange={(e) => setBreakText(e.target.value)}
-              required
-            />
-          </label>
         </>
       )}
 
-      <label>หมายเหตุ
-        <input
-          className="input-base"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="เช่น ปิดงานด่วน…"
-          maxLength={200}
-        />
-      </label>
+      <details
+        className="ot-extra"
+        open={extraOpen}
+        onToggle={(e) => setExtraOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <span className="ot-extra-title">{hasExtras ? 'สวัสดิการ & หมายเหตุ' : 'หมายเหตุ'}</span>
+          <span className="ot-extra-pills">
+            {includeAllowance && <span className="ot-extra-pill">อาหาร+น้ำมัน</span>}
+            {includeOtMeal && <span className="ot-extra-pill ot-meal">อาหาร OT</span>}
+            {note.trim() && <span className="ot-extra-pill muted">มีหมายเหตุ</span>}
+            {warningText && <span className="ot-extra-pill warn" title={warningText}>!</span>}
+          </span>
+        </summary>
 
-      {(canToggleAllowance || canToggleOtMeal) && (
-        <div className="holiday-allowance-box">
-          {canToggleAllowance && (
+        <div className="ot-extra-body">
+          {(canToggleAllowance || canToggleOtMeal) && (
+            <div className="holiday-allowance-box">
+              {canToggleAllowance && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={includeAllowance}
+                    onChange={(e) => setAllowanceOverride(e.target.checked)}
+                  />
+                  <span>
+                    ค่าอาหาร Normal (฿{baht(Number(settings.meal_normal_per_day))}) + ค่าน้ำมัน (฿{baht(Number(settings.fuel_per_day))}) = +฿{baht(unitAllowance)}
+                  </span>
+                </label>
+              )}
+              {canToggleOtMeal && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={includeOtMeal}
+                    onChange={(e) => setOtMealOverride(e.target.checked)}
+                  />
+                  <span>
+                    ค่าอาหาร OT หลังเลิกงาน = +฿{baht(unitOtMeal)}
+                    {thresholdHours > 0 ? ` (≥${thresholdHours} ชม.)` : ''}
+                  </span>
+                </label>
+              )}
+              {warningText && <small className="text-muted">{warningText}</small>}
+            </div>
+          )}
+
+          <label>หมายเหตุ
+            <input
+              className="input-base"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="เช่น ปิดงานด่วน…"
+              maxLength={200}
+            />
+          </label>
+
+          {editing && (
             <label className="checkbox-row">
               <input
                 type="checkbox"
-                checked={includeAllowance}
-                onChange={(e) => setAllowanceOverride(e.target.checked)}
+                checked={useCurrentRates}
+                onChange={(e) => setUseCurrentRates(e.target.checked)}
               />
-              <span>
-                ค่าอาหาร Normal (฿{baht(Number(settings.meal_normal_per_day))}) + ค่าน้ำมัน (฿{baht(Number(settings.fuel_per_day))}) = +฿{baht(unitAllowance)}
-              </span>
+              <span>อัปเดตเรตต่อชั่วโมง/ตัวคูณ/การปัดเศษเป็นค่าตั้งค่าปัจจุบัน</span>
             </label>
           )}
-          {canToggleOtMeal && (
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={includeOtMeal}
-                onChange={(e) => setOtMealOverride(e.target.checked)}
-              />
-              <span>
-                ค่าอาหาร OT หลังเลิกงาน = +฿{baht(unitOtMeal)}
-                {thresholdHours > 0 ? ` (≥${thresholdHours} ชม.)` : ''}
-              </span>
-            </label>
-          )}
-          {(otherAllowanceExists || hasQuickWorkDay || otherOtMealExists || (canToggleOtMeal && baseCalc?.valid && !meetsOtMealThreshold)) && (
-            <small className="text-muted">
-              {otherAllowanceExists && `วันที่ ${startDate} มีรายการอื่นรวมอาหาร Normal/น้ำมันแล้ว`}
-              {!otherAllowanceExists && hasQuickWorkDay && `วันที่ ${startDate} กดลงวันทำงานปกติไว้แล้ว (หากติ๊กเพิ่ม ระบบจะไม่นับซ้ำ)`}
-              {(otherAllowanceExists || hasQuickWorkDay) && (otherOtMealExists || (canToggleOtMeal && baseCalc?.valid && !meetsOtMealThreshold)) ? ' · ' : ''}
-              {otherOtMealExists && `วันที่ ${startDate} มีรายการอื่นรวมอาหาร OT แล้ว`}
-              {!otherOtMealExists && canToggleOtMeal && baseCalc?.valid && !meetsOtMealThreshold && `ชั่วโมง OT ยังไม่ถึงเกณฑ์ ${thresholdHours} ชม.`}
-            </small>
-          )}
         </div>
-      )}
-
-      {editing && (
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={useCurrentRates}
-            onChange={(e) => setUseCurrentRates(e.target.checked)}
-          />
-          <span>อัปเดตเรตต่อชั่วโมง/ตัวคูณ/การปัดเศษเป็นค่าตั้งค่าปัจจุบัน</span>
-        </label>
-      )}
-
-      <div className="ot-preview-box">
-        <div>
-          <small className="text-muted">เวลาทำงานสุทธิ</small>
-          <strong>
-            {preview?.valid
-              ? `${preview.hours.toFixed(2)} ชม. (${preview.paidMinutes} นาที)`
-              : '—'}
-          </strong>
-          {preview?.valid && activeRound > 0 && preview.paidMinutes !== preview.netMinutes && (
-            <small className="text-muted"> จาก {preview.netMinutes} นาที (ปัดลงทุก {activeRound} นาที)</small>
-          )}
-        </div>
-        <div>
-          <small className="text-muted">
-            ประมาณการ{activeAllowance + activeOtMeal > 0 ? 'ยอดรวม' : 'ค่า OT'} ({baht(activeRate)} × {activeMultiplier}
-            {activeAllowance > 0 ? ` + ฿${baht(activeAllowance)}` : ''}
-            {activeOtMeal > 0 ? ` + ฿${baht(activeOtMeal)}` : ''})
-          </small>
-          <strong className="income">
-            {preview?.valid ? `฿${baht(preview.amount)}` : '—'}
-          </strong>
-          {preview?.valid && (preview.allowanceAmount > 0 || preview.otMealAmount > 0) && (
-            <small className="text-muted">
-              ค่าแรง ฿{baht(preview.baseAmount)}
-              {preview.allowanceAmount > 0 ? ` + อาหาร Normal/น้ำมัน ฿${baht(preview.allowanceAmount)}` : ''}
-              {preview.otMealAmount > 0 ? ` + อาหาร OT ฿${baht(preview.otMealAmount)}` : ''}
-            </small>
-          )}
-        </div>
-      </div>
+      </details>
 
       {split && splitPreview && (
         <div className="split-box">
@@ -512,13 +523,27 @@ export default function OtForm({
 
       {invalid && <p className="error-banner" role="alert">{invalid}</p>}
 
-      <div className="row">
-        <button className="btn-primary full" disabled={busy}>
-          {busy ? 'กำลังบันทึก…' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ OT'}
-        </button>
-        {editing && (
-          <button type="button" className="btn-outline" disabled={busy} onClick={onCancel}>ยกเลิก</button>
-        )}
+      <div className="ot-form-footer">
+        <div className="ot-form-footer-summary" aria-live="polite">
+          <strong className={preview?.valid ? 'income' : 'text-muted'}>
+            {preview?.valid ? `฿${baht(preview.amount)}` : '฿ —'}
+          </strong>
+          <small className="text-muted">
+            {preview?.valid
+              ? `${preview.hours.toFixed(2)} ชม. × ${activeMultiplier}x`
+                + (welfareTotal > 0 ? ` · ค่าแรง ฿${baht(preview.baseAmount)} + สวัสดิการ ฿${baht(welfareTotal)}` : '')
+                + (activeRound > 0 && preview.paidMinutes !== preview.netMinutes ? ` · ปัดจาก ${preview.netMinutes} นาที` : '')
+              : entryMode === 'hours' ? 'กรอกชั่วโมงเพื่อดูยอด' : 'กรอกเวลาเพื่อดูยอด'}
+          </small>
+        </div>
+        <div className="ot-form-footer-actions">
+          {editing && (
+            <button type="button" className="btn-outline" disabled={busy} onClick={onCancel}>ยกเลิก</button>
+          )}
+          <button type="submit" className="btn-primary" disabled={busy}>
+            {busy ? 'กำลังบันทึก…' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ OT'}
+          </button>
+        </div>
       </div>
     </form>
   )

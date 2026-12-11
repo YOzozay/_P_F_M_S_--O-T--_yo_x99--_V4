@@ -18,7 +18,7 @@ import {
   otEntriesToCsv,
   summarizeOt,
 } from '../../lib/ot'
-import type { OtEntry, OtSettings, SalaryHistoryItem, WorkDay } from '../../lib/types'
+import type { OtEntry, OtSettings, OtType, SalaryHistoryItem, WorkDay } from '../../lib/types'
 import { DatePickerField, MonthPickerField } from '../layout/DateTimeFields'
 import * as api from './api'
 import OtForm from './OtForm'
@@ -30,6 +30,12 @@ interface Props {
 
 type Scope = 'cycle' | 'all'
 type DaysMode = 'logged' | 'custom'
+
+const OT_TYPE_BADGE_CLASS: Record<OtType, string> = {
+  workday_ot: 'badge ot-badge-workday',
+  holiday_work: 'badge ot-badge-holiday-work',
+  holiday_ot: 'badge ot-badge-holiday-ot',
+}
 
 export default function OtPage({ user, onOpenSettings }: Props) {
   const [settings, setSettings] = useState<OtSettings | null | undefined>(undefined)
@@ -49,6 +55,7 @@ export default function OtPage({ user, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<OtEntry | null>(null)
   const [error, setError] = useState('')
   const request = useRef(0)
+  const formColRef = useRef<HTMLDivElement>(null)
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
 
@@ -300,7 +307,33 @@ export default function OtPage({ user, onOpenSettings }: Props) {
       {error && <p className="error-banner" role="alert">เกิดข้อผิดพลาด: {error}</p>}
 
       <section className="ledger-grid">
-        <div className="ledger-form-col stack-col">
+        <div className="ledger-form-col stack-col ot-form-col" ref={formColRef}>
+          <OtForm
+            key={editing?.id ?? 'new'}
+            settings={settings}
+            salaryHistory={salaryHistory}
+            existingEntries={rows}
+            existingWorkDayDates={workDays.map((w) => w.work_date)}
+            editing={editing}
+            onCancel={() => setEditing(null)}
+            onSave={async (input) => {
+              const ok = await run(() => api.saveOtEntry(input, editing?.id))
+              if (ok) {
+                setEditing(null)
+                if (scope === 'cycle') {
+                  setCycle(cycleOfTimestamp(input.start_at, settings.cutoff_day))
+                }
+              }
+              return ok
+            }}
+            onSaveSplit={async (inputs) => {
+              const ok = await run(() => api.insertOtEntries(inputs))
+              if (ok && inputs[0] && scope === 'cycle') {
+                setCycle(cycleOfTimestamp(inputs[0].start_at, settings.cutoff_day))
+              }
+              return ok
+            }}
+          />
           <section className="card quick-workday-card" aria-label="ปุ่มกดด่วนวันทำงานปกติ">
             <div className="form-title">
               <div>
@@ -309,7 +342,7 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                   ลง 1 ปุ่ม เพื่อรับค่าอาหาร ฿{baht(Number(settings.meal_normal_per_day))} + ค่าน้ำมัน ฿{baht(Number(settings.fuel_per_day))}
                 </small>
               </div>
-              <span className="badge">+฿{baht(dailyNormalAllowance)}/วัน</span>
+              <span className="badge ot-badge-allowance">+฿{baht(dailyNormalAllowance)}/วัน</span>
             </div>
 
             <div className="quick-workday-controls">
@@ -346,33 +379,6 @@ export default function OtPage({ user, onOpenSettings }: Props) {
 
             {quickMsg && <p className="success-banner" role="status">{quickMsg}</p>}
           </section>
-
-          <OtForm
-            key={editing?.id ?? 'new'}
-            settings={settings}
-            salaryHistory={salaryHistory}
-            existingEntries={rows}
-            existingWorkDayDates={workDays.map((w) => w.work_date)}
-            editing={editing}
-            onCancel={() => setEditing(null)}
-            onSave={async (input) => {
-              const ok = await run(() => api.saveOtEntry(input, editing?.id))
-              if (ok) {
-                setEditing(null)
-                if (scope === 'cycle') {
-                  setCycle(cycleOfTimestamp(input.start_at, settings.cutoff_day))
-                }
-              }
-              return ok
-            }}
-            onSaveSplit={async (inputs) => {
-              const ok = await run(() => api.insertOtEntries(inputs))
-              if (ok && inputs[0] && scope === 'cycle') {
-                setCycle(cycleOfTimestamp(inputs[0].start_at, settings.cutoff_day))
-              }
-              return ok
-            }}
-          />
         </div>
 
         <div className="ledger-list-col">
@@ -566,13 +572,13 @@ export default function OtPage({ user, onOpenSettings }: Props) {
 
                           <div className="tx-meta">
                             <div className="row wrap">
-                              <span className="badge">{OT_TYPE_LABEL[entry.ot_type]}</span>
+                              <span className={OT_TYPE_BADGE_CLASS[entry.ot_type]}>{OT_TYPE_LABEL[entry.ot_type]}</span>
                               <small className="text-muted">{Number(entry.multiplier)}x</small>
                               {Number(entry.allowance_amount) > 0 && (
-                                <span className="badge">+อาหาร/น้ำมัน ฿{baht(Number(entry.allowance_amount))}</span>
+                                <span className="badge ot-badge-allowance">+อาหาร/น้ำมัน ฿{baht(Number(entry.allowance_amount))}</span>
                               )}
                               {Number(entry.ot_meal_amount) > 0 && (
-                                <span className="badge">+อาหาร OT ฿{baht(Number(entry.ot_meal_amount))}</span>
+                                <span className="badge ot-badge-ot-meal">+อาหาร OT ฿{baht(Number(entry.ot_meal_amount))}</span>
                               )}
                             </div>
                             <small className="text-muted">
@@ -600,7 +606,9 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                               disabled={deletingOtIds.has(entry.id)}
                               onClick={() => {
                                 setEditing(entry)
-                                if (window.innerWidth < 1120) window.scrollTo({ top: 0, behavior: 'smooth' })
+                                if (window.innerWidth < 1120) {
+                                  formColRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                                }
                               }}
                             >
                               แก้ไข
