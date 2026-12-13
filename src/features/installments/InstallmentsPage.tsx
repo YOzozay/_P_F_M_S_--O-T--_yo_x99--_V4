@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import {
   collectDuePayments,
@@ -57,8 +58,10 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [renamingBusy, setRenamingBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [mobileFormOpen, setMobileFormOpen] = useState(false)
+  const setNotice = (msg: string) => {
+    if (msg) toast.success(msg)
+  }
 
   const request = useRef(0)
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
@@ -505,7 +508,6 @@ export default function InstallmentsPage({ user }: { user: User }) {
       </section>
 
       {error && <p className="error-banner" role="alert">เกิดข้อผิดพลาด: {error}</p>}
-      {notice && <p className="success-banner" role="status">{notice}</p>}
 
       {totalItemsAll > 0 && (
         <div className="inst-mobile-add-bar">

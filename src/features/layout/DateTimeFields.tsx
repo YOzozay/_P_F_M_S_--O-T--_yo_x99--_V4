@@ -1,5 +1,6 @@
 import dayjs from 'dayjs'
 import { DatePickerInput, MonthPickerInput, TimePicker } from '@mantine/dates'
+import { Calendar, Clock } from 'lucide-react'
 import { todayBangkok } from '../../lib/date'
 
 dayjs.locale(
@@ -39,19 +40,9 @@ dayjs.locale(
   true,
 )
 
-const CalendarIcon = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <rect x="3" y="4" width="18" height="18" rx="2" />
-    <path d="M16 2v4M8 2v4M3 10h18" />
-  </svg>
-)
-
-const ClockIcon = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
-  </svg>
-)
+const CalendarIcon = <Calendar size={15} strokeWidth={1.85} aria-hidden="true" />
+const CalendarIconSm = <Calendar size={14} strokeWidth={1.85} aria-hidden="true" />
+const ClockIcon = <Clock size={15} strokeWidth={1.85} aria-hidden="true" />
 
 const OT_TIME_PRESETS = ['08:00', '12:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '00:00', '02:00']
 
@@ -88,13 +79,6 @@ export function DatePickerField({
     />
   )
 }
-
-const CalendarIconSm = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <rect x="3" y="4" width="18" height="18" rx="2" />
-    <path d="M16 2v4M8 2v4M3 10h18" />
-  </svg>
-)
 
 export function MonthPickerField({
   label,

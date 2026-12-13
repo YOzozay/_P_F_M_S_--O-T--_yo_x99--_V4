@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import { downloadTextFile } from '../../lib/export'
 import { baht } from '../../lib/money'
@@ -46,7 +47,6 @@ export default function OtPage({ user, onOpenSettings }: Props) {
   const [workingDaysInput, setWorkingDaysInput] = useState('')
   const [quickDate, setQuickDate] = useState(todayBangkok)
   const [quickBusy, setQuickBusy] = useState(false)
-  const [quickMsg, setQuickMsg] = useState('')
   const [rows, setRows] = useState<OtEntry[]>([])
   const [workDays, setWorkDays] = useState<WorkDay[]>([])
   const [loading, setLoading] = useState(true)
@@ -126,11 +126,10 @@ export default function OtPage({ user, onOpenSettings }: Props) {
   async function quickCheckIn(targetDate: string) {
     if (!settings || quickBusy) return
     setQuickBusy(true)
-    setQuickMsg('')
     const ok = await run(() => api.logWorkDay(user.id, targetDate))
     setQuickBusy(false)
     if (ok) {
-      setQuickMsg(`บันทึกวันทำงานปกติ (${targetDate}) แล้ว`)
+      toast.success(`บันทึกวันทำงานปกติ (${targetDate}) แล้ว`)
       if (scope === 'cycle') {
         setCycle(cycleOfDate(targetDate, settings.cutoff_day))
       }
@@ -333,9 +332,11 @@ export default function OtPage({ user, onOpenSettings }: Props) {
             editing={editing}
             onCancel={() => setEditing(null)}
             onSave={async (input) => {
+              const wasEditing = Boolean(editing)
               const ok = await run(() => api.saveOtEntry(input, editing?.id))
               if (ok) {
                 setEditing(null)
+                toast.success(wasEditing ? 'อัปเดตรายการ OT แล้ว' : 'บันทึกรายการ OT แล้ว')
                 if (scope === 'cycle') {
                   setCycle(cycleOfTimestamp(input.start_at, settings.cutoff_day))
                 }
@@ -344,8 +345,11 @@ export default function OtPage({ user, onOpenSettings }: Props) {
             }}
             onSaveSplit={async (inputs) => {
               const ok = await run(() => api.insertOtEntries(inputs))
-              if (ok && inputs[0] && scope === 'cycle') {
-                setCycle(cycleOfTimestamp(inputs[0].start_at, settings.cutoff_day))
+              if (ok) {
+                toast.success(`บันทึกรายการ OT ${inputs.length} รายการแล้ว`)
+                if (inputs[0] && scope === 'cycle') {
+                  setCycle(cycleOfTimestamp(inputs[0].start_at, settings.cutoff_day))
+                }
               }
               return ok
             }}
@@ -365,7 +369,7 @@ export default function OtPage({ user, onOpenSettings }: Props) {
               <DatePickerField
                 label="วันที่ทำงาน"
                 value={quickDate}
-                onChange={(d) => { setQuickDate(d); setQuickMsg('') }}
+                onChange={(d) => setQuickDate(d)}
               />
               <button
                 type="button"
@@ -392,8 +396,6 @@ export default function OtPage({ user, onOpenSettings }: Props) {
                   : 'วันที่มี OT ระบบนับเป็นวันทำงานให้แล้ว (ได้ค่าอาหารปกติ + ค่าน้ำมันอัตโนมัติ) — เปลี่ยนวันที่ด้านบนเพื่อลงวันอื่นได้'}
               </small>
             )}
-
-            {quickMsg && <p className="success-banner" role="status">{quickMsg}</p>}
           </section>
         </div>
 

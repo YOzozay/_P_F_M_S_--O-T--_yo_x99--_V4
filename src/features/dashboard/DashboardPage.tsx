@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { Eye, EyeOff } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   buildCashflowSeriesForMonths,
   computeChartMonthWindow,
@@ -28,28 +30,10 @@ interface Props {
   onNavigate: (tab: TabId) => void
 }
 
-type DashboardNotice =
-  | { kind: 'already_paid' }
-  | { kind: 'paid'; title: string; detail: string; amount: number; bookName: string }
-
 function dueText(daysDelta: number): string {
   if (daysDelta < 0) return `ค้าง ${Math.abs(daysDelta)} วัน`
   if (daysDelta === 0) return 'ครบกำหนดวันนี้'
   return `อีก ${daysDelta} วัน`
-}
-
-function EyeIcon({ hidden }: { hidden: boolean }) {
-  return hidden ? (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  ) : (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19" />
-      <path d="M1 1l22 22" />
-    </svg>
-  )
 }
 
 export default function DashboardPage({
@@ -70,7 +54,6 @@ export default function DashboardPage({
   const [payTarget, setPayTarget] = useState<PayModalTarget | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState<DashboardNotice | null>(null)
   const request = useRef(0)
   const skipSyncKeyRef = useRef<string | null>(null)
   const loadedScopeRef = useRef('')
@@ -125,15 +108,11 @@ export default function DashboardPage({
       setPayTarget(null)
       setError('')
       if (result.alreadyPaid) {
-        setNotice({ kind: 'already_paid' })
+        toast.info('รายการนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว')
       } else {
-        setNotice({
-          kind: 'paid',
-          title: target.plan.title,
-          detail: `งวด ${target.payment.seq}/${target.plan.months}`,
-          amount: Number(target.payment.amount),
-          bookName,
-        })
+        toast.success(
+          `ชำระ "${target.plan.title}" งวด ${target.payment.seq}/${target.plan.months} (${mask(`฿${baht(Number(target.payment.amount))}`)}) ลงสมุด "${bookName}" แล้ว`,
+        )
       }
     } else {
       const paidAmt = customAmount ?? target.item.amount
@@ -147,15 +126,11 @@ export default function DashboardPage({
       setPayTarget(null)
       setError('')
       if (result.alreadyPaid) {
-        setNotice({ kind: 'already_paid' })
+        toast.info('รายการนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว')
       } else {
-        setNotice({
-          kind: 'paid',
-          title: target.item.plan.title,
-          detail: `รอบ ${target.item.cycleMonth}`,
-          amount: paidAmt,
-          bookName,
-        })
+        toast.success(
+          `ชำระ "${target.item.plan.title}" รอบ ${target.item.cycleMonth} (${mask(`฿${baht(paidAmt)}`)}) ลงสมุด "${bookName}" แล้ว`,
+        )
       }
     }
     await reload()
@@ -306,7 +281,6 @@ export default function DashboardPage({
               value={month}
               onChange={(next) => {
                 if (next === month) return
-                setNotice(null)
                 setMonth(next)
               }}
             />
@@ -316,7 +290,6 @@ export default function DashboardPage({
             aria-label="สมุดบัญชี"
             value={activeBookId || data.activeBook?.id || ''}
             onChange={(e) => {
-              setNotice(null)
               setChartStartOverride(null)
               setCustomRange(null)
               onSelectBook(e.target.value)
@@ -349,7 +322,11 @@ export default function DashboardPage({
             aria-pressed={hideNumbers}
             onClick={() => setHideNumbers((v) => !v)}
           >
-            <EyeIcon hidden={hideNumbers} />
+            {hideNumbers ? (
+              <Eye size={14} strokeWidth={1.85} aria-hidden="true" />
+            ) : (
+              <EyeOff size={14} strokeWidth={1.85} aria-hidden="true" />
+            )}
             <span>{hideNumbers ? 'แสดงตัวเลข' : 'ซ่อนตัวเลข'}</span>
           </button>
           <button
@@ -363,23 +340,6 @@ export default function DashboardPage({
       </section>
 
       {error && <p className="error-banner" role="alert">เกิดข้อผิดพลาด: {error}</p>}
-      {notice && (
-        <div className="success-banner dash-notice" role="status">
-          <span>
-            {notice.kind === 'already_paid'
-              ? 'รายการนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว'
-              : `ชำระ "${notice.title}" ${notice.detail} (${mask(`฿${baht(notice.amount)}`)}) ลงสมุด "${notice.bookName}" แล้ว`}
-          </span>
-          <button
-            type="button"
-            className="btn-link"
-            aria-label="ปิดการแจ้งเตือน"
-            onClick={() => setNotice(null)}
-          >
-            ปิด
-          </button>
-        </div>
-      )}
 
       <section className="dash-hero-grid" aria-label="สรุปสถานะการเงินประจำเดือน">
         <article className={`card dash-hero ${cashflow.netBalance >= 0 ? 'is-positive' : 'is-negative'}`}>
@@ -492,7 +452,8 @@ export default function DashboardPage({
                   {data.nextUpcomingPayment.kind === 'installment'
                     ? data.nextUpcomingPayment.plan.title
                     : `${data.nextUpcomingPayment.item.plan.title} (${data.nextUpcomingPayment.item.cycleMonth})`}
-                  {` (${dueText(nextDueDelta)} / ${data.nextUpcomingPayment.dueDate})`}
+                  {' '}
+                  <span className="nowrap">({dueText(nextDueDelta)} / {data.nextUpcomingPayment.dueDate})</span>
                 </small>
               ) : (
                 <small className="text-muted">ยังไม่มีงวดผ่อนหรือบิลประจำที่ต้องจ่าย</small>
@@ -687,7 +648,6 @@ export default function DashboardPage({
         onCustomRangeChange={(from, to) => setCustomRange({ from, to })}
         onSelectMonth={(next) => {
           if (next === month) return
-          setNotice(null)
           setMonth(next)
         }}
       />

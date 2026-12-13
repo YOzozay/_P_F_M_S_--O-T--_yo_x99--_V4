@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import { baht, formatBaht, formatBahtSigned, summarize, toSatang } from '../../lib/money'
 import { canEditBook, ROLE_LABEL } from '../../lib/sharing'
@@ -171,6 +172,7 @@ export default function Ledger({
       await api.deleteTransaction(row.id)
       setActionError('')
       if (editing?.id === row.id) setEditing(null)
+      toast.success('ลบรายการแล้ว')
       await latestReload.current()
     } catch (e) {
       setActionError(errMsg(e))
@@ -190,6 +192,7 @@ export default function Ledger({
       setBooks((list) => (list.some((b) => b.id === created.id) ? list : [...list, created]))
       setNewBookName('')
       setNewBookOpen(false)
+      toast.success(`สร้างสมุด "${created.name}" แล้ว`)
       onBooksChanged()
       onSelectBook(created.id)
     } catch (e) {
@@ -370,7 +373,9 @@ export default function Ledger({
                 try {
                   await api.saveTransaction(bookId, input, editing?.id)
                   setActionError('')
+                  const wasEditing = Boolean(editing)
                   setEditing(null)
+                  toast.success(wasEditing ? 'อัปเดตรายการแล้ว' : 'บันทึกรายการแล้ว')
                   if (targetMonth !== month) {
                     setRows([])
                     setTxError('')

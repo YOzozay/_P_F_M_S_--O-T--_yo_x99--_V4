@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import type { Session } from '@supabase/supabase-js'
+import { Toaster } from 'sonner'
 import { configured, supabase } from './lib/supabase'
 import { extractInviteIdFromPath, PENDING_INVITE_STORAGE_KEY } from './lib/sharing'
 import Login from './features/auth/Login'
@@ -43,7 +44,7 @@ export default function App() {
     document.documentElement.classList.toggle('dark', theme === 'dark')
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#0f172a' : '#2563eb')
+      ?.setAttribute('content', theme === 'dark' ? '#0a0a0a' : '#ffffff')
     try {
       localStorage.setItem('theme', theme)
     } catch {
@@ -110,6 +111,12 @@ export default function App() {
       >
         <DatesProvider settings={{ locale: 'th', firstDayOfWeek: 0 }}>
           {body}
+          <Toaster
+            richColors
+            theme={theme}
+            position="top-right"
+            toastOptions={{ style: { fontFamily: 'var(--font-sans)' } }}
+          />
         </DatesProvider>
       </MantineProvider>
     </ThemeContext.Provider>
