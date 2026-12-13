@@ -297,11 +297,12 @@ export default function DashboardPage({
 
   return (
     <div className="ledger-page" aria-busy={loading}>
-      <section className="card dash-toolbar" aria-label="ตัวกรองภาพรวม">
-        <div className="dash-toolbar-filters">
-          <div className="dash-filter-item">
+      <section className="page-toolbar" aria-label="ตัวกรองภาพรวม">
+        <div className="page-toolbar-filters">
+          <div className="toolbar-month">
             <MonthPickerField
-              label="เดือน"
+              compact
+              ariaLabel="เดือน"
               value={month}
               onChange={(next) => {
                 if (next === month) return
@@ -310,33 +311,32 @@ export default function DashboardPage({
               }}
             />
           </div>
-          <label className="dash-filter-item">สมุดบัญชี
-            <select
-              className="select-base"
-              value={activeBookId || data.activeBook?.id || ''}
-              onChange={(e) => {
-                setNotice(null)
-                setChartStartOverride(null)
-                setCustomRange(null)
-                onSelectBook(e.target.value)
-              }}
-              disabled={books.length === 0}
-            >
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            className="select-base toolbar-select"
+            aria-label="สมุดบัญชี"
+            value={activeBookId || data.activeBook?.id || ''}
+            onChange={(e) => {
+              setNotice(null)
+              setChartStartOverride(null)
+              setCustomRange(null)
+              onSelectBook(e.target.value)
+            }}
+            disabled={books.length === 0}
+          >
+            {books.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div className="dash-toolbar-actions">
+        <div className="page-toolbar-actions">
           {loading && <small className="text-muted" role="status">กำลังอัปเดต…</small>}
           {hasAutoSource && (
             <button
               type="button"
-              className={`btn-chip ${includePersonalCashflow ? 'active' : ''}`}
+              className={`btn-chip toolbar-chip ${includePersonalCashflow ? 'active' : ''}`}
               aria-pressed={includePersonalCashflow}
               onClick={() => setIncludePersonalCashflow((v) => !v)}
             >
@@ -345,7 +345,7 @@ export default function DashboardPage({
           )}
           <button
             type="button"
-            className="btn-outline btn-sm dash-btn-icon"
+            className="btn-outline toolbar-btn dash-btn-icon"
             aria-pressed={hideNumbers}
             onClick={() => setHideNumbers((v) => !v)}
           >
@@ -354,7 +354,7 @@ export default function DashboardPage({
           </button>
           <button
             type="button"
-            className="btn-outline btn-sm"
+            className="btn-outline toolbar-btn"
             onClick={() => onNavigate('settings')}
           >
             สำรอง &amp; แชร์

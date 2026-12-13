@@ -224,11 +224,12 @@ export default function Ledger({
 
   return (
     <div className="ledger-page">
-      <section className="card dash-toolbar" aria-label="ตัวกรองสมุดบัญชีและเดือน">
-        <div className="dash-toolbar-filters">
-          <div className="dash-filter-item">
+      <section className="page-toolbar" aria-label="ตัวกรองสมุดบัญชีและเดือน">
+        <div className="page-toolbar-filters">
+          <div className="toolbar-month">
             <MonthPickerField
-              label="เดือน"
+              compact
+              ariaLabel="เดือน"
               value={month}
               onChange={(next) => {
                 if (next === month) return
@@ -240,36 +241,34 @@ export default function Ledger({
               }}
             />
           </div>
-          <label className="dash-filter-item">สมุดบัญชี
-            <select
-              className="select-base"
-              aria-label="สมุดบัญชี"
-              value={bookId}
-              onChange={(e) => {
-                const nextId = e.target.value
-                if (nextId !== bookId) {
-                  setRows([])
-                  setTxError('')
-                  setActionError('')
-                }
-                onSelectBook(nextId)
-              }}
-              disabled={books.length === 0}
-            >
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            className="select-base toolbar-select"
+            aria-label="สมุดบัญชี"
+            value={bookId}
+            onChange={(e) => {
+              const nextId = e.target.value
+              if (nextId !== bookId) {
+                setRows([])
+                setTxError('')
+                setActionError('')
+              }
+              onSelectBook(nextId)
+            }}
+            disabled={books.length === 0}
+          >
+            {books.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div className="dash-toolbar-actions">
+        <div className="page-toolbar-actions">
           {hasAutoSalary && (
             <button
               type="button"
-              className={`btn-chip ${includeAutoSalary ? 'active' : ''}`}
+              className={`btn-chip toolbar-chip ${includeAutoSalary ? 'active' : ''}`}
               aria-pressed={includeAutoSalary}
               onClick={() => setIncludeAutoSalary((v) => !v)}
             >
@@ -278,7 +277,7 @@ export default function Ledger({
           )}
           <button
             type="button"
-            className="btn-outline btn-sm"
+            className="btn-outline toolbar-btn"
             aria-expanded={newBookOpen}
             onClick={() => {
               setNewBookOpen((v) => !v)
@@ -287,28 +286,28 @@ export default function Ledger({
           >
             {newBookOpen ? 'ปิดสร้างสมุด' : '+ สมุดใหม่'}
           </button>
-          <button type="button" className="btn-outline btn-sm" onClick={onOpenSharing}>
+          <button type="button" className="btn-outline toolbar-btn" onClick={onOpenSharing}>
             แชร์ / สมาชิก
           </button>
         </div>
-
-        {newBookOpen && (
-          <form onSubmit={handleQuickCreateBook} className="book-quick-form ledger-new-book-form">
-            <input
-              className="input-base"
-              aria-label="ชื่อสมุดบัญชีใหม่"
-              value={newBookName}
-              onChange={(e) => setNewBookName(e.target.value)}
-              placeholder="ชื่อสมุดใหม่ เช่น ทริป, ค่าบ้านร่วม…"
-              maxLength={80}
-              required
-            />
-            <button type="submit" className="btn-primary btn-sm" disabled={creatingBook}>
-              {creatingBook ? 'กำลังสร้าง…' : 'สร้างสมุด'}
-            </button>
-          </form>
-        )}
       </section>
+
+      {newBookOpen && (
+        <form onSubmit={handleQuickCreateBook} className="card book-quick-form ledger-new-book-card">
+          <input
+            className="input-base"
+            aria-label="ชื่อสมุดบัญชีใหม่"
+            value={newBookName}
+            onChange={(e) => setNewBookName(e.target.value)}
+            placeholder="ชื่อสมุดใหม่ เช่น ทริป, ค่าบ้านร่วม…"
+            maxLength={80}
+            required
+          />
+          <button type="submit" className="btn-primary btn-sm" disabled={creatingBook}>
+            {creatingBook ? 'กำลังสร้าง…' : 'สร้างสมุด'}
+          </button>
+        </form>
+      )}
 
       <section className="card ledger-summary-strip" aria-label="สรุปรายรับรายจ่ายประจำเดือน">
         <div className="ledger-summary-cell">

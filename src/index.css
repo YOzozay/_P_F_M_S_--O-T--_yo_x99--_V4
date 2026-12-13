@@ -1175,6 +1175,85 @@ a:focus-visible {
   border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
 }
 
+/* ---- Compact Bare Page Toolbar (Dashboard, Ledger, OT) ---- */
+.page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.page-toolbar-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.page-toolbar-filters.is-ot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.toolbar-month {
+  min-width: 0;
+}
+.toolbar-month .mantine-Input-input {
+  --input-bg: var(--color-bg-surface);
+  --input-bd: var(--color-border);
+  --input-height: 34px;
+  --input-radius: 0.55rem;
+  background-color: var(--color-bg-surface);
+  border-color: var(--color-border);
+  min-height: 34px;
+  height: 34px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.toolbar-select {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 28px 0 11px;
+  border-radius: 0.55rem;
+  border-color: var(--color-border);
+  background-color: var(--color-bg-surface);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.toolbar-meta {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.page-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.toolbar-btn,
+.toolbar-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  border-radius: 0.55rem;
+}
+.toolbar-chip {
+  border-radius: 999px;
+  background-color: var(--color-bg-surface);
+  border-color: var(--color-border);
+}
+.toolbar-btn {
+  background-color: var(--color-bg-surface);
+  border-color: var(--color-border);
+}
+.ledger-new-book-card {
+  padding: 0.7rem 0.85rem;
+}
+
 /* ---- Dashboard & Backup ---- */
 .dash-toolbar {
   display: flex;
@@ -1673,6 +1752,15 @@ a:focus-visible {
   .ot-hours { text-align: right; }
 
   .installments-top { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .page-toolbar-filters {
+    display: flex;
+    align-items: center;
+    width: auto;
+    flex: 0 1 auto;
+  }
+  .toolbar-month { width: 168px; flex-shrink: 0; }
+  .toolbar-select { width: auto; min-width: 140px; max-width: 220px; }
+  .page-toolbar-actions { width: auto; }
   .dash-toolbar-filters { width: auto; flex: 1; max-width: 440px; }
   .dash-toolbar-actions { width: auto; }
   .dash-hero-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
