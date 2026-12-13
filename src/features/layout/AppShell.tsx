@@ -94,27 +94,29 @@ export default function AppShell({ user, pendingInviteId, onInviteHandled }: Pro
       </div>
 
       <div className="content-col">
-        <header className="topbar">
-          <div className="topbar-left">
-            <div className="mobile-brand">
-              <div className="brand-badge sm" aria-hidden="true">฿</div>
-              <div>
-                <h1 className="page-title">{current.label}</h1>
-                <small className="text-muted mobile-email">{email}</small>
+        <header className="topbar-bar">
+          <div className="topbar">
+            <div className="topbar-left">
+              <div className="mobile-brand">
+                <div className="brand-badge sm" aria-hidden="true">฿</div>
+                <div>
+                  <h1 className="page-title">{current.label}</h1>
+                  <small className="text-muted mobile-email">{email}</small>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="topbar-actions">
-            <ThemeToggle />
-            <button
-              type="button"
-              className="btn-outline mobile-only"
-              onClick={signOut}
-              disabled={signingOut}
-            >
-              {signingOut ? 'กำลังออก…' : 'ออกจากระบบ'}
-            </button>
+            <div className="topbar-actions">
+              <ThemeToggle />
+              <button
+                type="button"
+                className="btn-outline mobile-only"
+                onClick={signOut}
+                disabled={signingOut}
+              >
+                {signingOut ? 'กำลังออก…' : 'ออกจากระบบ'}
+              </button>
+            </div>
           </div>
         </header>
 

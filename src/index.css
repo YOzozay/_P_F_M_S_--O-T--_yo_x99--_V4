@@ -43,6 +43,7 @@
 
   --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --shadow-md: 0 10px 25px -5px rgb(0 0 0 / 0.1), 0 4px 10px -6px rgb(0 0 0 / 0.08);
+  --sticky-top: 76px;
 
   color-scheme: light;
   font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
@@ -128,12 +129,21 @@ h2 { font-size: 1.05rem; font-weight: 600; }
   flex-direction: column;
 }
 
+.topbar-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  background-color: color-mix(in srgb, var(--color-bg-page) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--color-border);
+}
+
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 0;
+  padding: 10px 16px;
 }
 
 .topbar-left, .topbar-actions, .row {
@@ -1013,7 +1023,8 @@ a:focus-visible {
 .payroll-days-input { min-width: 110px; max-width: 140px; }
 
 .stack-col { display: grid; gap: 14px; }
-.quick-workday-card { display: grid; gap: 10px; }
+.ledger-form-col { scroll-margin-top: var(--sticky-top); }
+.quick-workday-card { display: grid; gap: 8px; padding: 0.95rem 1.1rem; }
 .quick-workday-controls { display: grid; gap: 10px; }
 .btn-quick-workday {
   width: 100%;
@@ -1534,7 +1545,7 @@ a:focus-visible {
 @media (min-width: 768px) {
   .sidebar-wrap { display: block; flex-shrink: 0; }
   .bottom-nav, .mobile-only, .mobile-email, .mobile-date, .brand-badge.sm { display: none; }
-  .topbar { padding: 20px 32px 0; max-width: 1200px; width: 100%; margin: 0 auto; }
+  .topbar { padding: 12px 32px; max-width: 1200px; width: 100%; margin: 0 auto; }
   .topbar-actions .theme-toggle { padding: 0.42rem 0.75rem; font-size: 0.85rem; }
   .page-title { font-size: 1.5rem; }
   .app-main { padding: 16px 32px 32px; }
@@ -1634,7 +1645,7 @@ a:focus-visible {
   .due-row .btn-sm { grid-column: auto; }
   .ledger-form-col {
     position: sticky;
-    top: 20px;
+    top: var(--sticky-top);
   }
   .ledger-form-col .ot-preview-box { grid-template-columns: 1fr; }
   .ledger-form-col .form-row-2 { grid-template-columns: 1fr; }
@@ -1646,12 +1657,7 @@ a:focus-visible {
   }
   .settings-side {
     position: sticky;
-    top: 16px;
-    max-height: calc(100dvh - 32px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
+    top: var(--sticky-top);
   }
   .settings-side .backup-csv-grid { grid-template-columns: 1fr; }
 }
@@ -1799,12 +1805,7 @@ a:focus-visible {
 
 @media (min-width: 1120px) {
   .ot-form-col {
-    top: 16px;
-    max-height: calc(100dvh - 32px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
+    top: var(--sticky-top);
   }
 }
 
