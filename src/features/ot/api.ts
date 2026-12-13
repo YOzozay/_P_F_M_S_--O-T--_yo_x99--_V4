@@ -156,17 +156,48 @@ export interface AnnualPayrollData extends CyclePayrollSnapshot {
   salaryHistory: SalaryHistoryItem[]
   yearEntries: OtEntry[]
   yearWorkDays: WorkDay[]
+  earliestOtStartAt: string | null
+  earliestWorkDate: string | null
 }
 
-/** โหลดข้อมูล OT + วันทำงานทั้งปีในรอบเดียว แล้วแยกสรุปรอบเดือนที่เลือกในหน่วยความจำ */
-export async function loadAnnualPayrollData(
+async function getEarliestOtStartAt(userId: string): Promise<string | null> {
+  const row = unwrap(
+    await supabase
+      .from('ot_entries')
+      .select('start_at')
+      .eq('user_id', userId)
+      .order('start_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ) as { start_at: string } | null
+  return row?.start_at ?? null
+}
+
+async function getEarliestWorkDate(userId: string): Promise<string | null> {
+  const row = unwrap(
+    await supabase
+      .from('work_days')
+      .select('work_date')
+      .eq('user_id', userId)
+      .order('work_date', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ) as { work_date: string } | null
+  return row?.work_date ?? null
+}
+
+/** โหลดข้อมูล OT + วันทำงานตามช่วงเดือนในรอบเดียว แล้วแยกสรุปรอบเดือนที่เลือกในหน่วยความจำ */
+export async function loadRangePayrollData(
   userId: string,
-  year: number,
+  fromMonth: string,
+  toMonth: string,
   selectedCycleMonth: string,
 ): Promise<AnnualPayrollData> {
-  const [settings, salaryHistory] = await Promise.all([
+  const [settings, salaryHistory, earliestOtStartAt, earliestWorkDate] = await Promise.all([
     getOtSettings(userId),
     listSalaryHistory(userId),
+    getEarliestOtStartAt(userId),
+    getEarliestWorkDate(userId),
   ])
   if (!settings) {
     return {
@@ -180,14 +211,16 @@ export async function loadAnnualPayrollData(
       salaryHistory,
       yearEntries: [],
       yearWorkDays: [],
+      earliestOtStartAt,
+      earliestWorkDate,
     }
   }
 
-  const janRange = cycleDateRange(`${year}-01`, settings.cutoff_day)
-  const decRange = cycleDateRange(`${year}-12`, settings.cutoff_day)
+  const startRange = cycleDateRange(fromMonth, settings.cutoff_day)
+  const endRange = cycleDateRange(toMonth, settings.cutoff_day)
   const [yearEntries, yearWorkDays] = await Promise.all([
-    listOtEntries(userId, { fromAt: janRange.fromAt, toAt: decRange.toAt }),
-    listWorkDays(userId, { from: janRange.from, to: decRange.to }),
+    listOtEntries(userId, { fromAt: startRange.fromAt, toAt: endRange.toAt }),
+    listWorkDays(userId, { from: startRange.from, to: endRange.to }),
   ])
 
   const selectedRange = cycleDateRange(selectedCycleMonth, settings.cutoff_day)
@@ -219,6 +252,8 @@ export async function loadAnnualPayrollData(
     salaryHistory,
     yearEntries,
     yearWorkDays,
+    earliestOtStartAt,
+    earliestWorkDate,
   }
 }
 

@@ -69,6 +69,19 @@ export async function listTransactions(bookId: string, month: string): Promise<T
   return listTransactionsInRange(bookId, from, to)
 }
 
+export async function getEarliestTransactionMonth(bookId: string): Promise<string | null> {
+  const row = unwrap(
+    await supabase
+      .from('transactions')
+      .select('occurred_on')
+      .eq('book_id', bookId)
+      .order('occurred_on', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ) as { occurred_on: string } | null
+  return row?.occurred_on ? row.occurred_on.slice(0, 7) : null
+}
+
 export type TransactionInput = Omit<Transaction, 'id'>
 
 /** มี id = แก้ไข, ไม่มี = เพิ่มใหม่ */

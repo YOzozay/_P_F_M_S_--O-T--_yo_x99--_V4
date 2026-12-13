@@ -2046,40 +2046,63 @@ a:focus-visible {
   gap: 10px;
 }
 
-.dash-year-stepper {
+.dash-range-badge {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
   background-color: var(--color-bg-input-muted);
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.dash-year-btn {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 0.95rem;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 140ms, color 140ms;
+.dash-chart-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
-.dash-year-btn:hover {
-  background-color: var(--color-bg-surface);
-  color: var(--color-text-primary);
+
+.dash-preset-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  width: auto;
+  flex-shrink: 0;
 }
-.dash-year-label {
-  padding: 0 7px;
+
+.dash-start-filter,
+.dash-custom-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-filter-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.dash-mini-select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 28px 4px 10px;
   font-size: 0.8rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.dash-reset-btn {
+  font-size: 0.78rem;
+  padding: 2px 4px;
 }
 
 .dash-chart-legend {
@@ -2228,6 +2251,23 @@ a:focus-visible {
   height: auto;
   overflow: visible;
 }
+.dash-chart-stage.is-compact-range .dash-chart-svg {
+  min-width: 440px;
+}
+
+.dash-forecast-zone {
+  fill: color-mix(in srgb, var(--color-text-muted) 5%, transparent);
+}
+.dash-forecast-divider {
+  stroke: var(--chart-crosshair);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.dash-forecast-tag {
+  fill: var(--color-text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
 
 .dash-grid-line {
   stroke: var(--chart-grid);
@@ -2280,6 +2320,41 @@ a:focus-visible {
 .dash-line.is-income { stroke: var(--chart-income); }
 .dash-line.is-outflow { stroke: var(--chart-outflow); }
 .dash-line.is-shortfall { stroke: var(--chart-shortfall); stroke-width: 2.35; }
+.dash-line.is-forecast {
+  stroke-dasharray: 6 4;
+  opacity: 0.78;
+}
+
+.dash-point-group.is-forecast .dash-dot {
+  opacity: 0.85;
+}
+
+.dash-single-callout {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dash-single-callout.income { fill: var(--chart-income); }
+.dash-single-callout.expense { fill: var(--chart-outflow); }
+.dash-single-callout.dash-shortfall-text { fill: var(--chart-shortfall); }
+
+.dash-chart-single-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 2px;
+  text-align: center;
+}
+
+.dash-tooltip-hint.is-forecast {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: var(--tag-amber-bg);
+  color: var(--tag-amber-fg);
+  font-weight: 600;
+}
 
 .dash-halo {
   pointer-events: none;
@@ -2419,7 +2494,8 @@ a:focus-visible {
     overflow: visible;
     padding-bottom: 0;
   }
-  .dash-chart-svg {
+  .dash-chart-svg,
+  .dash-chart-stage.is-compact-range .dash-chart-svg {
     min-width: 0;
   }
   .dash-chart-tooltip {

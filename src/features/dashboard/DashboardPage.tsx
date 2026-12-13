@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { buildAnnualCashflowSeries, summarizeMonthlyCashflow, topExpenseCategories } from '../../lib/dashboard'
+import {
+  buildCashflowSeriesForMonths,
+  computeChartMonthWindow,
+  detectFirstTrackedMonth,
+  summarizeMonthlyCashflow,
+  topExpenseCategories,
+  type ChartRangePreset,
+} from '../../lib/dashboard'
 import { todayBangkok } from '../../lib/date'
 import { diffYmdDays } from '../../lib/installments'
 import { baht, formatBaht, formatBahtSigned, toSatang } from '../../lib/money'
+import { addMonthsYm } from '../../lib/recurring'
 import { ROLE_LABEL } from '../../lib/sharing'
 import * as instApi from '../installments/api'
 import PayInstallmentModal, { type PayModalTarget } from '../installments/PayInstallmentModal'
@@ -54,6 +62,10 @@ export default function DashboardPage({
   const [month, setMonth] = useState(() => todayBangkok().slice(0, 7))
   const [hideNumbers, setHideNumbers] = useState(false)
   const [includePersonalCashflow, setIncludePersonalCashflow] = useState(true)
+  const [chartPreset, setChartPreset] = useState<ChartRangePreset>('6m')
+  const [chartStartOverride, setChartStartOverride] = useState<string | null>(null)
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null)
+  const [extraFetchRange, setExtraFetchRange] = useState<{ fromMonth: string; toMonth: string } | undefined>(undefined)
   const [data, setData] = useState<DashboardSnapshot | null>(null)
   const [payTarget, setPayTarget] = useState<PayModalTarget | null>(null)
   const [loading, setLoading] = useState(true)
@@ -70,7 +82,7 @@ export default function DashboardPage({
     const targetScope = `${month}:${activeBookId}`
     setLoading(true)
     try {
-      const snap = await loadDashboard(user.id, month, activeBookId)
+      const snap = await loadDashboard(user.id, month, activeBookId, extraFetchRange)
       if (mine !== request.current) return
       setData(snap)
       setError('')
@@ -89,7 +101,7 @@ export default function DashboardPage({
     } finally {
       if (mine === request.current) setLoading(false)
     }
-  }, [user.id, month, activeBookId, booksVersion, onSelectBook])
+  }, [user.id, month, activeBookId, booksVersion, onSelectBook, extraFetchRange])
 
   useEffect(() => {
     const key = `${month}:${booksVersion}:${activeBookId}`
@@ -150,10 +162,41 @@ export default function DashboardPage({
   }
 
   const usePersonalCashflow = data !== null && !data.isSharedBook && includePersonalCashflow
+  const todayMonth = data ? data.today.slice(0, 7) : month
+  const autoStartMonth = useMemo(() => {
+    if (!data) return month
+    return detectFirstTrackedMonth({
+      earliestTxMonth: data.earliestTxMonth,
+      earliestOtStartAt: data.earliestOtStartAt,
+      earliestWorkDate: data.earliestWorkDate,
+      cutoffDay: data.otSettings?.cutoff_day ?? 20,
+      planSummaries: data.planSummaries,
+      recurringSummaries: data.recurringSummaries,
+      includePersonalCashflow: usePersonalCashflow,
+      fallbackMonth: month,
+    })
+  }, [data, usePersonalCashflow, month])
+
+  const effectiveStartMonth = chartStartOverride ?? autoStartMonth
+  const effectiveCustomFrom = customRange?.from ?? effectiveStartMonth
+  const effectiveCustomTo = customRange?.to ?? addMonthsYm(effectiveStartMonth, 5)
+
+  const chartMonths = useMemo(() => {
+    return computeChartMonthWindow({
+      preset: chartPreset,
+      selectedMonth: month,
+      todayMonth,
+      minStartMonth: effectiveStartMonth,
+      customFrom: effectiveCustomFrom,
+      customTo: effectiveCustomTo,
+    })
+  }, [chartPreset, month, todayMonth, effectiveStartMonth, effectiveCustomFrom, effectiveCustomTo])
+
   const annualSeries = useMemo(() => {
     if (!data) return []
-    return buildAnnualCashflowSeries({
-      year: data.year,
+    return buildCashflowSeriesForMonths({
+      months: chartMonths,
+      todayMonth,
       yearTransactions: data.yearTransactions,
       otSettings: data.otSettings,
       salaryHistory: data.salaryHistory,
@@ -163,7 +206,19 @@ export default function DashboardPage({
       recurringSummaries: data.recurringSummaries,
       includePersonalCashflow: usePersonalCashflow,
     })
-  }, [data, usePersonalCashflow])
+  }, [data, chartMonths, todayMonth, usePersonalCashflow])
+
+  // หากผู้ใช้เลือกช่วงกำหนดเองที่อยู่นอกหน้าต่างข้อมูลที่โหลดไว้ ให้โหลดขยายช่วงอัตโนมัติ
+  useEffect(() => {
+    if (!data || chartMonths.length === 0) return
+    const needFrom = chartMonths[0]
+    const needTo = chartMonths[chartMonths.length - 1]
+    if (needFrom >= data.loadedFromMonth && needTo <= data.loadedToMonth) return
+    setExtraFetchRange((prev) => {
+      if (prev && prev.fromMonth <= needFrom && prev.toMonth >= needTo) return prev
+      return { fromMonth: needFrom, toMonth: needTo }
+    })
+  }, [data, chartMonths])
 
   if (loading && !data) {
     return (
@@ -261,6 +316,8 @@ export default function DashboardPage({
               value={activeBookId || data.activeBook?.id || ''}
               onChange={(e) => {
                 setNotice(null)
+                setChartStartOverride(null)
+                setCustomRange(null)
                 onSelectBook(e.target.value)
               }}
               disabled={books.length === 0}
@@ -603,12 +660,29 @@ export default function DashboardPage({
       </section>
 
       <AnnualCashflowChart
-        year={data.year}
+        todayMonth={todayMonth}
         selectedMonth={month}
         series={annualSeries}
+        preset={chartPreset}
+        autoStartMonth={autoStartMonth}
+        effectiveStartMonth={effectiveStartMonth}
+        hasCustomStart={chartStartOverride !== null}
+        customFrom={effectiveCustomFrom}
+        customTo={effectiveCustomTo}
         hideNumbers={hideNumbers}
         includePersonalCashflow={usePersonalCashflow}
         isSharedBook={data.isSharedBook}
+        onPresetChange={(next) => {
+          if (next === 'custom' && !customRange && chartMonths.length > 0) {
+            setCustomRange({
+              from: chartMonths[0],
+              to: chartMonths[chartMonths.length - 1],
+            })
+          }
+          setChartPreset(next)
+        }}
+        onStartMonthChange={(next) => setChartStartOverride(next)}
+        onCustomRangeChange={(from, to) => setCustomRange({ from, to })}
         onSelectMonth={(next) => {
           if (next === month) return
           setNotice(null)

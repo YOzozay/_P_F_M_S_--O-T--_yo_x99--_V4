@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildAreaPath, buildMonotonePath, formatAxisTick, niceAxisScale } from './chart.ts'
-import { buildAnnualCashflowSeries } from './dashboard.ts'
+import {
+  buildAnnualCashflowSeries,
+  buildCashflowSeriesForMonths,
+  computeChartMonthWindow,
+  detectFirstTrackedMonth,
+} from './dashboard.ts'
 import type { InstallmentPayment, InstallmentPlan, OtEntry, OtSettings, RecurringObligation, RecurringSettlement } from './types.ts'
 
 test('niceAxisScale และ formatAxisTick สร้างสเกลแกน Y ที่อ่านง่าย', () => {
@@ -187,4 +192,119 @@ test('buildAnnualCashflowSeries สรุปครบ 12 เดือน ไม�
   assert.equal(shared[1].income, 0)
   assert.equal(shared[1].outflow, 3000)
   assert.equal(shared[1].shortfall, 3000)
+})
+
+test('detectFirstTrackedMonth ข้ามงวดผ่อนย้อนหลังและจับรอบแรกที่เริ่มใช้งานจริงได้ถูกต้อง', () => {
+  const carPlan: InstallmentPlan = {
+    id: 'car',
+    title: 'กสิกรไทย ลีสซิ่ง',
+    total_amount: 1026480,
+    months: 84,
+    first_due: '2024-01-20',
+    is_variable: false,
+    remaining_principal: null,
+    mrr_rate: null,
+    mrr_note: null,
+  }
+  const payments: InstallmentPayment[] = [
+    // ย้อนหลัง 2024-01 (ต้องไม่ดึงวันเริ่มกลับไปปี 2024)
+    { id: 'p1', plan_id: 'car', seq: 1, due_date: '2024-01-20', amount: 12220, transaction_id: null, paid_on: '2024-01-20' },
+    // งวดที่ 36 ค้างจ่ายใน 2026-12
+    { id: 'p36', plan_id: 'car', seq: 36, due_date: '2026-12-20', amount: 12220, transaction_id: null, paid_on: null },
+  ]
+  const recPlan: RecurringObligation = {
+    id: 'r1',
+    title: 'ค่าบ้าน',
+    monthly_amount: 10000,
+    due_day: 31,
+    start_month: '2026-12',
+    is_active: true,
+    is_variable: true,
+    remaining_principal: null,
+    mrr_rate: null,
+    mrr_note: null,
+  }
+
+  const first = detectFirstTrackedMonth({
+    earliestTxMonth: null,
+    earliestOtStartAt: '2026-11-27T17:00:00+07:00', // รอบตัดวันที่ 20 -> รอบ 2026-12
+    earliestWorkDate: null,
+    cutoffDay: 20,
+    planSummaries: [{ plan: carPlan, payments }],
+    recurringSummaries: [{ plan: recPlan, settlements: [] }],
+    includePersonalCashflow: true,
+    fallbackMonth: '2026-12',
+  })
+  assert.equal(first, '2026-12')
+
+  // โหมดสมุดแชร์ไม่นำข้อมูลส่วนตัวมาดึงเดือนเริ่ม
+  const sharedFirst = detectFirstTrackedMonth({
+    earliestTxMonth: '2027-02',
+    earliestOtStartAt: '2026-11-27T17:00:00+07:00',
+    earliestWorkDate: '2026-11-25',
+    cutoffDay: 20,
+    planSummaries: [{ plan: carPlan, payments }],
+    recurringSummaries: [{ plan: recPlan, settlements: [] }],
+    includePersonalCashflow: false,
+    fallbackMonth: '2026-12',
+  })
+  assert.equal(sharedFirst, '2027-02')
+})
+
+test('computeChartMonthWindow และ buildCashflowSeriesForMonths ไม่แสดงเดือนก่อนเริ่มใช้งานและแยกเส้นคาดการณ์', () => {
+  // เพิ่งเริ่มเดือน 2026-12
+  const actualOnly = computeChartMonthWindow({
+    preset: 'actual',
+    selectedMonth: '2026-12',
+    todayMonth: '2026-12',
+    minStartMonth: '2026-12',
+  })
+  assert.deepEqual(actualOnly, ['2026-12'])
+
+  const win6 = computeChartMonthWindow({
+    preset: '6m',
+    selectedMonth: '2026-12',
+    todayMonth: '2026-12',
+    minStartMonth: '2026-12',
+  })
+  assert.deepEqual(win6, ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05'])
+
+  const win12 = computeChartMonthWindow({
+    preset: '12m',
+    selectedMonth: '2026-12',
+    todayMonth: '2026-12',
+    minStartMonth: '2026-12',
+  })
+  assert.equal(win12.length, 12)
+  assert.equal(win12[0], '2026-12')
+  assert.equal(win12[11], '2027-11')
+
+  // เมื่อผ่านไป 8 เดือนแล้ว (2027-07) โหมด 6 เดือนต้องเลื่อนย้อนหลัง 6 เดือนล่าสุด
+  const later6 = computeChartMonthWindow({
+    preset: '6m',
+    selectedMonth: '2027-07',
+    todayMonth: '2027-07',
+    minStartMonth: '2026-12',
+  })
+  assert.deepEqual(later6, ['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07'])
+
+  // ตรวจ axisLabel ข้ามปีและ isForecast
+  const pts = buildCashflowSeriesForMonths({
+    months: win6,
+    todayMonth: '2026-12',
+    yearTransactions: [],
+    otSettings: null,
+    salaryHistory: [],
+    yearOtEntries: [],
+    yearWorkDays: [],
+    planSummaries: [],
+    recurringSummaries: [],
+    includePersonalCashflow: false,
+  })
+  assert.equal(pts[0].axisLabel, 'ธ.ค. 26')
+  assert.equal(pts[0].isForecast, false)
+  assert.equal(pts[1].axisLabel, 'ม.ค. 27')
+  assert.equal(pts[1].isForecast, true)
+  assert.equal(pts[2].axisLabel, 'ก.พ.')
+  assert.equal(pts[2].isForecast, true)
 })

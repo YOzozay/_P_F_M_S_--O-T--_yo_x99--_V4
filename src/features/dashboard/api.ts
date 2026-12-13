@@ -16,6 +16,7 @@ import {
 import { summarize, toSatang } from '../../lib/money'
 import { type PayrollSummary, type summarizeOt } from '../../lib/ot'
 import {
+  addMonthsYm,
   collectRecurringDueItems,
   summarizeRecurringPlan,
   type RecurringCycleItem,
@@ -40,6 +41,11 @@ import * as sharingApi from '../sharing/api'
 export interface DashboardSnapshot {
   today: string
   year: number
+  loadedFromMonth: string
+  loadedToMonth: string
+  earliestTxMonth: string | null
+  earliestOtStartAt: string | null
+  earliestWorkDate: string | null
   books: BookOption[]
   activeBook: BookOption | null
   isSharedBook: boolean
@@ -77,13 +83,21 @@ export async function loadDashboard(
   userId: string,
   month: string,
   preferredBookId?: string,
+  extraRange?: { fromMonth: string; toMonth: string },
 ): Promise<DashboardSnapshot> {
   const today = todayBangkok()
   const year = Number(month.slice(0, 4)) || Number(today.slice(0, 4))
+  const defaultFrom = addMonthsYm(month, -11)
+  const defaultTo = addMonthsYm(month, 11)
+  const rawFrom = extraRange?.fromMonth && extraRange.fromMonth < defaultFrom ? extraRange.fromMonth : defaultFrom
+  const rawTo = extraRange?.toMonth && extraRange.toMonth > defaultTo ? extraRange.toMonth : defaultTo
+  const loadedFromMonth = rawFrom <= month ? rawFrom : month
+  const loadedToMonth = rawTo >= month ? rawTo : month
+
   const [books, editableBooks, annualPayroll, instData, recData] = await Promise.all([
     sharingApi.listBooks(userId),
     instApi.listEditableBooks(userId),
-    otApi.loadAnnualPayrollData(userId, year, month),
+    otApi.loadRangePayrollData(userId, loadedFromMonth, loadedToMonth, month),
     instApi.listPlansWithPayments(userId),
     instApi.listRecurringWithSettlements(userId),
   ])
@@ -91,15 +105,16 @@ export async function loadDashboard(
   const activeBook =
     (preferredBookId ? books.find((b) => b.id === preferredBookId) : null) ?? books[0] ?? null
 
-  const yearFrom = `${year}-01-01`
-  const yearTo = `${year + 1}-01-01`
-  const [categories, yearTransactions, members] = activeBook
+  const txFrom = `${loadedFromMonth}-01`
+  const txTo = `${addMonthsYm(loadedToMonth, 1)}-01`
+  const [categories, yearTransactions, members, earliestTxMonth] = activeBook
     ? await Promise.all([
         ledgerApi.listCategories(activeBook.id),
-        ledgerApi.listTransactionsInRange(activeBook.id, yearFrom, yearTo),
+        ledgerApi.listTransactionsInRange(activeBook.id, txFrom, txTo),
         sharingApi.listBookMembers(activeBook.id),
+        ledgerApi.getEarliestTransactionMonth(activeBook.id),
       ])
-    : [[], [], []]
+    : [[], [], [], null]
 
   const transactions = yearTransactions.filter((t) => t.occurred_on.startsWith(month))
   const isSharedBook = Boolean(activeBook) && (members.length > 1 || activeBook.role !== 'owner')
@@ -151,6 +166,11 @@ export async function loadDashboard(
   return {
     today,
     year,
+    loadedFromMonth,
+    loadedToMonth,
+    earliestTxMonth,
+    earliestOtStartAt: annualPayroll.earliestOtStartAt,
+    earliestWorkDate: annualPayroll.earliestWorkDate,
     books,
     activeBook,
     isSharedBook,
