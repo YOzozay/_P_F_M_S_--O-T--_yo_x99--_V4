@@ -29,6 +29,20 @@ function dueText(daysDelta: number): string {
   return `อีก ${daysDelta} วัน`
 }
 
+function EyeIcon({ hidden }: { hidden: boolean }) {
+  return hidden ? (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ) : (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19" />
+      <path d="M1 1l22 22" />
+    </svg>
+  )
+}
+
 export default function DashboardPage({
   user,
   activeBookId,
@@ -244,7 +258,7 @@ export default function DashboardPage({
           </label>
         </div>
 
-        <div className="row wrap">
+        <div className="dash-toolbar-actions">
           {loading && <small className="text-muted" role="status">กำลังอัปเดต…</small>}
           {hasAutoSource && (
             <button
@@ -253,34 +267,31 @@ export default function DashboardPage({
               aria-pressed={includePersonalCashflow}
               onClick={() => setIncludePersonalCashflow((v) => !v)}
             >
-              รวมเงินเดือน+OT และค่างวด
+              รวมเงินเดือน+ค่างวด
             </button>
           )}
           <button
             type="button"
-            className="btn-outline btn-sm"
+            className="btn-outline btn-sm dash-btn-icon"
             aria-pressed={hideNumbers}
             onClick={() => setHideNumbers((v) => !v)}
           >
-            {hideNumbers ? 'แสดงตัวเลข' : 'ซ่อนตัวเลข (••••)'}
+            <EyeIcon hidden={hideNumbers} />
+            <span>{hideNumbers ? 'แสดงตัวเลข' : 'ซ่อนตัวเลข'}</span>
           </button>
           <button
             type="button"
             className="btn-outline btn-sm"
             onClick={() => onNavigate('settings')}
           >
-            สำรองข้อมูล &amp; แชร์
+            สำรอง &amp; แชร์
           </button>
         </div>
       </section>
 
       {error && <p className="error-banner" role="alert">เกิดข้อผิดพลาด: {error}</p>}
       {notice && (
-        <div
-          className="success-banner"
-          role="status"
-          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
-        >
+        <div className="success-banner dash-notice" role="status">
           <span>
             {notice.kind === 'already_paid'
               ? 'รายการนี้ถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้เรียบร้อยแล้ว'
@@ -297,90 +308,136 @@ export default function DashboardPage({
         </div>
       )}
 
-      <section className="dash-kpis" aria-label="ตัวเลขสำคัญประจำเดือน">
-        <article className="card summary-card">
-          <div className="row wrap" style={{ justifyContent: 'space-between' }}>
+      <section className="dash-hero-grid" aria-label="สรุปสถานะการเงินประจำเดือน">
+        <article className={`card dash-hero ${cashflow.netBalance >= 0 ? 'is-positive' : 'is-negative'}`}>
+          <div className="dash-hero-head">
             <span className="summary-label">
               <i className={`dot ${cashflow.netBalance >= 0 ? 'in' : 'out'}`} aria-hidden="true" />
               คงเหลือเดือน {month}
             </span>
-            {cashflow.shortfallAmount > 0 && (
+            {cashflow.shortfallAmount > 0 ? (
               <span className="due-pill is-overdue">
                 ต้องหาเพิ่ม {mask(`฿${baht(cashflow.shortfallAmount)}`)}
               </span>
-            )}
+            ) : hasPositiveIncome ? (
+              <span className="due-pill is-paid">ใช้ไป {cashflow.rawExpenseRatio}%</span>
+            ) : null}
           </div>
-          <strong className={cashflow.netBalance >= 0 ? 'income' : 'expense'}>
+
+          <strong className={`dash-hero-value ${cashflow.netBalance >= 0 ? 'income' : 'expense'}`}>
             {mask(formatBaht(cashflow.netBalance))}
           </strong>
-          <small className="text-muted">
-            {usePersonalCashflow && data.payrollSummary
-              ? `รับ ${mask(formatBaht(cashflow.totalIncome))} (เงินเดือน+OT ${mask(formatBaht(cashflow.autoSalaryNet))}${ledger.income > 0 ? ` + อื่น ${mask(`฿${baht(ledger.income)}`)}` : ''}) · จ่าย ${mask(`฿${baht(ledger.expense)}`)}${cashflow.pendingInstallments > 0 ? ` · ผ่อนรอจ่าย ${mask(`฿${baht(cashflow.pendingInstallments)}`)}` : ''}`
-              : `รับ ${mask(`฿${baht(cashflow.totalIncome)}`)} · จ่าย ${mask(`฿${baht(cashflow.totalOutflow)}`)}${usePersonalCashflow && cashflow.pendingInstallments > 0 ? ` (รวมผ่อน ${mask(`฿${baht(cashflow.pendingInstallments)}`)})` : ''}`}
-          </small>
-        </article>
 
-        <article className="card summary-card">
-          <span className="summary-label"><i className="dot bal" aria-hidden="true" />OT &amp; เงินเดือนรอบ {data.otCycle || month}</span>
-          {data.otSummary && data.payrollSummary ? (
-            <>
-              <strong className="income">{mask(`฿${baht(data.otSummary.totalAmount)}`)}</strong>
-              <small className={data.payrollSummary.netIncome < 0 ? 'expense' : 'text-muted'}>
-                {data.otSummary.totalHours.toFixed(2)} ชม. · Net ประมาณการ {mask(formatBaht(data.payrollSummary.netIncome))}
-              </small>
-            </>
-          ) : (
-            <>
-              <strong>ยังไม่ตั้งค่า</strong>
-              <button type="button" className="btn-link left-link" onClick={() => onNavigate('settings')}>
-                ตั้งค่าเงินเดือน / OT →
-              </button>
-            </>
-          )}
-        </article>
-
-        <article className="card summary-card">
-          <span className="summary-label"><i className="dot out" aria-hidden="true" />ภาระผ่อนคงเหลือ</span>
-          <strong className={data.combinedRemainingDebt > 0 ? 'expense' : ''}>
-            {mask(`฿${baht(data.combinedRemainingDebt)}`)}
-          </strong>
-          <small className="text-muted">
-            ผ่อน {data.allInstallmentStats.activeCount} แผน
-            {activeRecurringCount > 0 ? ` · ประจำ ${activeRecurringCount} รายการ` : ''}
-            {` · ค้าง ${combinedOverdueCount}`}
-            {data.allInstallmentStats.principalOverrideCount > 0 || data.recurringDebtTotal > 0
-              ? ' (รวมเงินต้นล่าสุด)'
-              : ''}
-          </small>
-        </article>
-
-        <article className="card summary-card">
-          <span className="summary-label">งวดถัดไปที่ครบกำหนด</span>
-          {data.nextUpcomingPayment && nextDueDelta !== null ? (
-            <>
-              <strong className={nextDueDelta < 0 ? 'expense' : ''}>
-                {mask(
-                  `฿${baht(
-                    data.nextUpcomingPayment.kind === 'installment'
-                      ? Number(data.nextUpcomingPayment.payment.amount)
-                      : data.nextUpcomingPayment.item.amount,
-                  )}`,
-                )}
+          <div className="dash-compare" aria-label="เปรียบเทียบรายรับและรายจ่าย">
+            <div className="dash-compare-row">
+              <span className="dash-compare-label">รายรับรวม</span>
+              <div className="dash-compare-track" aria-hidden="true">
+                <div className="dash-compare-fill is-in" style={{ width: `${cashflow.incomeBarPct}%` }} />
+              </div>
+              <strong className="income dash-compare-val">{mask(formatBaht(cashflow.totalIncome))}</strong>
+            </div>
+            <div className="dash-compare-row">
+              <span className="dash-compare-label">
+                {usePersonalCashflow && cashflow.pendingInstallments > 0 ? 'รายจ่าย+ผ่อน' : 'รายจ่ายรวม'}
+              </span>
+              <div className="dash-compare-track" aria-hidden="true">
+                <div
+                  className={`dash-compare-fill ${cashflow.isExpenseHigh ? 'is-out' : 'is-neutral'}`}
+                  style={{ width: `${cashflow.outflowBarPct}%` }}
+                />
+              </div>
+              <strong className={`dash-compare-val ${cashflow.outflowBarPct > 0 ? 'expense' : ''}`}>
+                {mask(`฿${baht(cashflow.totalOutflow)}`)}
               </strong>
-              <small className="text-muted">
-                {data.nextUpcomingPayment.kind === 'installment'
-                  ? data.nextUpcomingPayment.plan.title
-                  : `${data.nextUpcomingPayment.item.plan.title} (${data.nextUpcomingPayment.item.cycleMonth})`}
-                {` · ${data.nextUpcomingPayment.dueDate} (${dueText(nextDueDelta)})`}
-              </small>
-            </>
-          ) : (
-            <>
-              <strong>ไม่มีงวดค้าง</strong>
-              <small className="text-muted">ยังไม่มีรายการผ่อนหรือรายจ่ายประจำที่ต้องจ่าย</small>
-            </>
+            </div>
+          </div>
+
+          {(usePersonalCashflow || ledger.income > 0 || ledger.expense > 0) && (
+            <div className="dash-hero-meta">
+              {usePersonalCashflow && data.payrollSummary && (
+                <span className="dash-meta-item">
+                  เงินเดือน+OT <strong className="income">{mask(formatBaht(cashflow.autoSalaryNet))}</strong>
+                </span>
+              )}
+              {ledger.income > 0 && (
+                <span className="dash-meta-item">
+                  รายรับสมุด <strong className="income">{mask(`฿${baht(ledger.income)}`)}</strong>
+                </span>
+              )}
+              {ledger.expense > 0 && (
+                <span className="dash-meta-item">
+                  จ่ายสมุด <strong>{mask(`฿${baht(ledger.expense)}`)}</strong>
+                </span>
+              )}
+              {usePersonalCashflow && cashflow.pendingInstallments > 0 && (
+                <span className="dash-meta-item">
+                  ผ่อนรอจ่าย <strong className="expense">{mask(`฿${baht(cashflow.pendingInstallments)}`)}</strong>
+                </span>
+              )}
+            </div>
           )}
         </article>
+
+        <div className="dash-hero-trio">
+          <article className="card dash-mini-card">
+            <div className="dash-mini-meta">
+              <span className="summary-label"><i className="dot bal" aria-hidden="true" />OT รอบ {data.otCycle || month}</span>
+              {data.otSummary && data.payrollSummary ? (
+                <small className={data.payrollSummary.netIncome < 0 ? 'expense' : 'text-muted'}>
+                  {data.otSummary.totalHours.toFixed(2)} ชม. (สุทธิ {mask(formatBaht(data.payrollSummary.netIncome))})
+                </small>
+              ) : (
+                <button type="button" className="btn-link left-link" onClick={() => onNavigate('settings')}>
+                  ตั้งค่าเงินเดือน / OT
+                </button>
+              )}
+            </div>
+            <strong className={`dash-mini-val ${data.otSummary ? 'income' : 'text-muted'}`}>
+              {data.otSummary ? mask(`฿${baht(data.otSummary.totalAmount)}`) : 'ยังไม่ตั้งค่า'}
+            </strong>
+          </article>
+
+          <article className="card dash-mini-card">
+            <div className="dash-mini-meta">
+              <span className="summary-label"><i className="dot out" aria-hidden="true" />ภาระผ่อนคงเหลือ</span>
+              <small className="text-muted">
+                ผ่อน {data.allInstallmentStats.activeCount} แผน
+                {activeRecurringCount > 0 ? ` / ประจำ ${activeRecurringCount}` : ''}
+                {` (ค้าง ${combinedOverdueCount})`}
+              </small>
+            </div>
+            <strong className={`dash-mini-val ${data.combinedRemainingDebt > 0 ? 'expense' : ''}`}>
+              {mask(`฿${baht(data.combinedRemainingDebt)}`)}
+            </strong>
+          </article>
+
+          <article className="card dash-mini-card is-wide">
+            <div className="dash-mini-meta">
+              <span className="summary-label">งวดถัดไปที่ครบกำหนด</span>
+              {data.nextUpcomingPayment && nextDueDelta !== null ? (
+                <small className={nextDueDelta < 0 ? 'expense' : 'text-muted'}>
+                  {data.nextUpcomingPayment.kind === 'installment'
+                    ? data.nextUpcomingPayment.plan.title
+                    : `${data.nextUpcomingPayment.item.plan.title} (${data.nextUpcomingPayment.item.cycleMonth})`}
+                  {` (${dueText(nextDueDelta)} / ${data.nextUpcomingPayment.dueDate})`}
+                </small>
+              ) : (
+                <small className="text-muted">ยังไม่มีงวดผ่อนหรือบิลประจำที่ต้องจ่าย</small>
+              )}
+            </div>
+            <strong className={`dash-mini-val ${nextDueDelta !== null && nextDueDelta < 0 ? 'expense' : ''}`}>
+              {data.nextUpcomingPayment
+                ? mask(
+                    `฿${baht(
+                      data.nextUpcomingPayment.kind === 'installment'
+                        ? Number(data.nextUpcomingPayment.payment.amount)
+                        : data.nextUpcomingPayment.item.amount,
+                    )}`,
+                  )
+                : mask('฿0.00')}
+            </strong>
+          </article>
+        </div>
       </section>
 
       <section className="dash-panels">
@@ -389,11 +446,11 @@ export default function DashboardPage({
             <div>
               <h2>งวดผ่อนค้างชำระ &amp; ใกล้ครบกำหนด (14 วัน)</h2>
               <small className="text-muted">
-                ค้าง {combinedOverdueCount} รายการ · ครบใน 14 วัน {combinedDueSoonCount} รายการ
+                ค้าง {combinedOverdueCount} รายการ / ครบใน 14 วัน {combinedDueSoonCount} รายการ
               </small>
             </div>
             <button type="button" className="btn-link" onClick={() => onNavigate('installments')}>
-              ดูทั้งหมด →
+              ดูทั้งหมด
             </button>
           </div>
 
@@ -438,14 +495,14 @@ export default function DashboardPage({
               <h2>รายรับ–รายจ่าย ({data.activeBook?.name ?? 'สมุดส่วนตัว'})</h2>
               <small className={cashflow.shortfallAmount > 0 ? 'expense' : 'text-muted'}>
                 {hasPositiveIncome
-                  ? `ใช้ไป ${cashflow.rawExpenseRatio}% ของรายรับในเดือน ${month}${cashflow.shortfallAmount > 0 ? ` · เกินรายรับ (ต้องหาเพิ่ม ${mask(`฿${baht(cashflow.shortfallAmount)}`)})` : ''}`
+                  ? `ใช้ไป ${cashflow.rawExpenseRatio}% ของรายรับในเดือน ${month}${cashflow.shortfallAmount > 0 ? ` — เกินรายรับ ${mask(`฿${baht(cashflow.shortfallAmount)}`)}` : ''}`
                   : cashflow.totalOutflow > 0 || cashflow.totalIncome < 0
                     ? `ต้องหาเพิ่ม ${mask(`฿${baht(Math.abs(cashflow.netBalance))}`)} ในเดือน ${month}`
                     : `ยังไม่มีรายรับในเดือน ${month}`}
               </small>
             </div>
             <button type="button" className="btn-link" onClick={() => onNavigate('ledger')}>
-              เปิดรายรับจ่าย →
+              เปิดรายรับจ่าย
             </button>
           </div>
 
@@ -462,7 +519,12 @@ export default function DashboardPage({
             <div className="dash-cat-list">
               {topCategories.map((c) => (
                 <div key={c.categoryId} className="dash-cat-row">
-                  <span>{c.name} ({c.pct}%)</span>
+                  <div className="dash-cat-meta">
+                    <span>{c.name} ({c.pct}%)</span>
+                    <div className="dash-cat-track" aria-hidden="true">
+                      <div className="dash-cat-fill" style={{ width: `${c.pct}%` }} />
+                    </div>
+                  </div>
                   <strong>{mask(`฿${baht(c.amount)}`)}</strong>
                 </div>
               ))}
@@ -481,7 +543,7 @@ export default function DashboardPage({
                   <li className="dash-tx-row">
                     <div className="due-meta">
                       <b>เงินเดือน + OT สุทธิ (รอบ {data.otCycle})</b>
-                      <small className="text-muted">ดึงอัตโนมัติ · ไม่ต้องกรอกรายรับเอง</small>
+                      <small className="text-muted">ดึงจากข้อมูลเงินเดือนและ OT อัตโนมัติ</small>
                     </div>
                     <strong className={data.payrollSummary.netIncome >= 0 ? 'income' : 'expense'}>
                       {mask(formatBahtSigned(data.payrollSummary.netIncome))}
@@ -495,7 +557,7 @@ export default function DashboardPage({
                       <small className="text-muted">
                         {pendingCommitmentLabels.slice(0, 2).join(', ')}
                         {pendingCommitmentLabels.length > 2
-                          ? ` +${pendingCommitmentLabels.length - 2} รายการ`
+                          ? ` +อีก ${pendingCommitmentLabels.length - 2} รายการ`
                           : ''}
                       </small>
                     </div>
@@ -508,7 +570,7 @@ export default function DashboardPage({
                   <li key={t.id} className="dash-tx-row">
                     <div className="due-meta">
                       <b>{t.category_id ? (catMap.get(t.category_id) ?? 'ไม่ระบุหมวด') : 'ไม่ระบุหมวด'}</b>
-                      <small className="text-muted">{t.occurred_on}{t.note ? ` · ${t.note}` : ''}</small>
+                      <small className="text-muted">{t.occurred_on}{t.note ? ` — ${t.note}` : ''}</small>
                     </div>
                     <strong className={t.kind === 'income' ? 'income' : 'expense'}>
                       {mask(`${t.kind === 'income' ? '+' : '−'}฿${baht(Number(t.amount))}`)}

@@ -213,6 +213,8 @@ export interface MonthlyCashflowSummary {
   shortfallAmount: number
   rawExpenseRatio: number
   barWidth: number
+  incomeBarPct: number
+  outflowBarPct: number
   isExpenseHigh: boolean
 }
 
@@ -243,6 +245,9 @@ export function summarizeMonthlyCashflow(input: {
     : totalOutflowSatang > 0
       ? 100
       : 0
+  const maxFlowSatang = Math.max(Math.max(0, totalIncomeSatang), Math.max(0, totalOutflowSatang))
+  const incomeBarPct = maxFlowSatang > 0 ? Math.round((Math.max(0, totalIncomeSatang) / maxFlowSatang) * 100) : 0
+  const outflowBarPct = maxFlowSatang > 0 ? Math.round((Math.max(0, totalOutflowSatang) / maxFlowSatang) * 100) : 0
   const isExpenseHigh = netBalanceSatang < 0 || (hasPositiveIncome ? rawExpenseRatio >= 90 : totalOutflowSatang > 0)
 
   return {
@@ -256,6 +261,8 @@ export function summarizeMonthlyCashflow(input: {
     shortfallAmount,
     rawExpenseRatio,
     barWidth,
+    incomeBarPct,
+    outflowBarPct,
     isExpenseHigh,
   }
 }

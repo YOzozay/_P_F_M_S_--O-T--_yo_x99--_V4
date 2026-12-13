@@ -197,6 +197,8 @@ test('summarizeMonthInstallments และ summarizeMonthlyCashflow คำนว
   assert.equal(surplus.netBalance, 4519.6)
   assert.equal(surplus.shortfallAmount, 0)
   assert.equal(surplus.rawExpenseRatio, 76)
+  assert.equal(surplus.incomeBarPct, 100)
+  assert.equal(surplus.outflowBarPct, 76)
 
   // รายจ่าย + ค่างวด เกินรายได้สุทธิ -> ติดลบเป็นยอดที่ต้องหาเพิ่ม
   const deficit = summarizeMonthlyCashflow({
@@ -211,6 +213,8 @@ test('summarizeMonthInstallments และ summarizeMonthlyCashflow คำนว
   assert.equal(deficit.shortfallAmount, 1480.4)
   assert.equal(deficit.rawExpenseRatio, 108)
   assert.equal(deficit.barWidth, 100)
+  assert.equal(deficit.incomeBarPct, 93)
+  assert.equal(deficit.outflowBarPct, 100)
   assert.equal(deficit.isExpenseHigh, true)
 
   // กรณี Net ประมาณการเองติดลบ
@@ -225,4 +229,18 @@ test('summarizeMonthInstallments และ summarizeMonthlyCashflow คำนว
   assert.equal(negNet.totalIncome, -200)
   assert.equal(negNet.netBalance, -700)
   assert.equal(negNet.shortfallAmount, 700)
+  assert.equal(negNet.incomeBarPct, 0)
+  assert.equal(negNet.outflowBarPct, 100)
+
+  // เดือนว่างทั้งคู่ -> 0% ทั้งสองแท่ง
+  const empty = summarizeMonthlyCashflow({
+    ledgerIncome: 0,
+    ledgerExpense: 0,
+    autoSalaryNet: 0,
+    unpaidInstallments: 0,
+    includeAutoSalary: false,
+    includeInstallments: false,
+  })
+  assert.equal(empty.incomeBarPct, 0)
+  assert.equal(empty.outflowBarPct, 0)
 })
