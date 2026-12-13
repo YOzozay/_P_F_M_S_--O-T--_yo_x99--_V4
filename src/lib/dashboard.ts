@@ -1,7 +1,18 @@
 import { isInstallmentPaid, type PlanSummary } from './installments.ts'
 import { toSatang } from './money.ts'
+import { calculatePayrollSummary, cycleDateRange, summarizeOt } from './ot.ts'
 import { isRecurringSettled, recurringDueDateForMonth, type RecurringSummary } from './recurring.ts'
-import type { Category, InstallmentPayment, InstallmentPlan, RecurringObligation, Transaction } from './types.ts'
+import type {
+  Category,
+  InstallmentPayment,
+  InstallmentPlan,
+  OtEntry,
+  OtSettings,
+  RecurringObligation,
+  SalaryHistoryItem,
+  Transaction,
+  WorkDay,
+} from './types.ts'
 
 export interface CategoryBreakdownItem {
   categoryId: string
@@ -265,4 +276,164 @@ export function summarizeMonthlyCashflow(input: {
     outflowBarPct,
     isExpenseHigh,
   }
+}
+
+export const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+] as const
+
+export interface AnnualCashflowPoint {
+  month: string
+  monthIndex: number
+  shortLabel: string
+  income: number
+  outflow: number
+  shortfall: number
+  netBalance: number
+  otAmount: number
+  autoSalaryNet: number
+  manualIncome: number
+  manualExpense: number
+  commitmentOutflow: number
+}
+
+/**
+ * สร้างชุดข้อมูลรายเดือนครบ 12 เดือน (ม.ค.–ธ.ค.) สำหรับกราฟรายรับ / รายจ่าย / หาเพิ่ม
+ * - กันนับซ้ำงวดผ่อน/บิลประจำที่จ่ายลงสมุดไปแล้ว (ตรวจจาก transaction_id === null)
+ * - รวมงวดที่จ่ายย้อนหลัง/จ่ายนอกสมุด และงวดตามกำหนดของแต่ละเดือน เพื่อให้เห็นภาระจริงทั้งปี
+ */
+export function buildAnnualCashflowSeries(input: {
+  year: number
+  yearTransactions: Pick<Transaction, 'kind' | 'amount' | 'occurred_on'>[]
+  otSettings: OtSettings | null
+  salaryHistory: SalaryHistoryItem[]
+  yearOtEntries: OtEntry[]
+  yearWorkDays: Pick<WorkDay, 'work_date'>[]
+  planSummaries: Pick<PlanSummary, 'plan' | 'payments'>[]
+  recurringSummaries: Pick<RecurringSummary, 'plan' | 'settledMap'>[]
+  includePersonalCashflow: boolean
+}): AnnualCashflowPoint[] {
+  const {
+    year,
+    yearTransactions,
+    otSettings,
+    salaryHistory,
+    yearOtEntries,
+    yearWorkDays,
+    planSummaries,
+    recurringSummaries,
+    includePersonalCashflow,
+  } = input
+
+  const manualIncomeByMonth = new Array<number>(12).fill(0)
+  const manualExpenseByMonth = new Array<number>(12).fill(0)
+  const yearPrefix = `${year}-`
+
+  for (const t of yearTransactions) {
+    if (!t.occurred_on.startsWith(yearPrefix)) continue
+    const idx = Number(t.occurred_on.slice(5, 7)) - 1
+    if (idx < 0 || idx > 11) continue
+    const satang = toSatang(t.amount)
+    if (t.kind === 'income') manualIncomeByMonth[idx] += satang
+    else manualExpenseByMonth[idx] += satang
+  }
+
+  const commitmentByMonth = new Array<number>(12).fill(0)
+  if (includePersonalCashflow) {
+    for (const { payments } of planSummaries) {
+      for (const p of payments) {
+        if (p.transaction_id !== null) continue
+        if (!p.due_date.startsWith(yearPrefix)) continue
+        const idx = Number(p.due_date.slice(5, 7)) - 1
+        if (idx < 0 || idx > 11) continue
+        commitmentByMonth[idx] += toSatang(p.amount)
+      }
+    }
+
+    for (const { plan, settledMap } of recurringSummaries) {
+      for (let idx = 0; idx < 12; idx++) {
+        const ym = `${year}-${String(idx + 1).padStart(2, '0')}`
+        const settled = settledMap.get(ym)
+        if (isRecurringSettled(settled)) {
+          if (settled && settled.transaction_id === null) {
+            commitmentByMonth[idx] += toSatang(settled.amount)
+          }
+        } else if (plan.is_active && ym >= plan.start_month) {
+          commitmentByMonth[idx] += toSatang(plan.monthly_amount)
+        }
+      }
+    }
+  }
+
+  const parsedEntries =
+    includePersonalCashflow && otSettings
+      ? yearOtEntries.map((entry) => ({ entry, ms: Date.parse(entry.start_at) }))
+      : []
+
+  const points: AnnualCashflowPoint[] = []
+  for (let idx = 0; idx < 12; idx++) {
+    const month = `${year}-${String(idx + 1).padStart(2, '0')}`
+    let autoSalarySatang = 0
+    let otAmount = 0
+
+    if (includePersonalCashflow && otSettings) {
+      const range = cycleDateRange(month, otSettings.cutoff_day)
+      const fromMs = Date.parse(range.fromAt)
+      const toMs = Date.parse(range.toAt)
+      const cycleEntries: OtEntry[] = []
+      for (const item of parsedEntries) {
+        if (item.ms >= fromMs && item.ms < toMs) cycleEntries.push(item.entry)
+      }
+      const cycleWorkDays = yearWorkDays.filter(
+        (w) => w.work_date >= range.from && w.work_date <= range.to,
+      )
+      const payroll = calculatePayrollSummary({
+        settings: otSettings,
+        entries: cycleEntries,
+        cycleEndDate: range.to,
+        salaryHistory,
+        workDays: cycleWorkDays,
+        daysMode: 'logged',
+      })
+      autoSalarySatang = toSatang(payroll.netIncome)
+      otAmount = summarizeOt(cycleEntries).totalAmount
+    }
+
+    const manualIncomeSatang = manualIncomeByMonth[idx]
+    const manualExpenseSatang = manualExpenseByMonth[idx]
+    const commitmentSatang = commitmentByMonth[idx]
+
+    const totalIncomeSatang = autoSalarySatang + manualIncomeSatang
+    const totalOutflowSatang = manualExpenseSatang + commitmentSatang
+    const netBalanceSatang = totalIncomeSatang - totalOutflowSatang
+    const shortfallSatang = netBalanceSatang < 0 ? Math.abs(netBalanceSatang) : 0
+
+    points.push({
+      month,
+      monthIndex: idx,
+      shortLabel: THAI_MONTHS_SHORT[idx],
+      income: Math.max(0, totalIncomeSatang) / 100,
+      outflow: totalOutflowSatang / 100,
+      shortfall: shortfallSatang / 100,
+      netBalance: netBalanceSatang / 100,
+      otAmount,
+      autoSalaryNet: autoSalarySatang / 100,
+      manualIncome: manualIncomeSatang / 100,
+      manualExpense: manualExpenseSatang / 100,
+      commitmentOutflow: commitmentSatang / 100,
+    })
+  }
+
+  return points
 }

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { summarizeMonthlyCashflow, topExpenseCategories } from '../../lib/dashboard'
+import { buildAnnualCashflowSeries, summarizeMonthlyCashflow, topExpenseCategories } from '../../lib/dashboard'
 import { todayBangkok } from '../../lib/date'
 import { diffYmdDays } from '../../lib/installments'
 import { baht, formatBaht, formatBahtSigned, toSatang } from '../../lib/money'
@@ -9,6 +9,7 @@ import * as instApi from '../installments/api'
 import PayInstallmentModal, { type PayModalTarget } from '../installments/PayInstallmentModal'
 import { MonthPickerField } from '../layout/DateTimeFields'
 import type { TabId } from '../layout/nav'
+import AnnualCashflowChart from './AnnualCashflowChart'
 import { loadDashboard, type DashboardSnapshot } from './api'
 
 interface Props {
@@ -148,6 +149,22 @@ export default function DashboardPage({
     await reload()
   }
 
+  const usePersonalCashflow = data !== null && !data.isSharedBook && includePersonalCashflow
+  const annualSeries = useMemo(() => {
+    if (!data) return []
+    return buildAnnualCashflowSeries({
+      year: data.year,
+      yearTransactions: data.yearTransactions,
+      otSettings: data.otSettings,
+      salaryHistory: data.salaryHistory,
+      yearOtEntries: data.yearOtEntries,
+      yearWorkDays: data.yearWorkDays,
+      planSummaries: data.planSummaries,
+      recurringSummaries: data.recurringSummaries,
+      includePersonalCashflow: usePersonalCashflow,
+    })
+  }, [data, usePersonalCashflow])
+
   if (loading && !data) {
     return (
       <div className="card empty-state" role="status">
@@ -178,7 +195,6 @@ export default function DashboardPage({
     ...data.monthRecurring.pendingItems.map((x) => `${x.plan.title} (${x.cycleMonth})`),
   ]
   const hasAutoSource = !data.isSharedBook && (Boolean(data.payrollSummary) || pendingCommitmentsSatang > 0)
-  const usePersonalCashflow = !data.isSharedBook && includePersonalCashflow
   const cashflow = summarizeMonthlyCashflow({
     ledgerIncome: ledger.income,
     ledgerExpense: ledger.expense,
@@ -585,6 +601,20 @@ export default function DashboardPage({
           )}
         </article>
       </section>
+
+      <AnnualCashflowChart
+        year={data.year}
+        selectedMonth={month}
+        series={annualSeries}
+        hideNumbers={hideNumbers}
+        includePersonalCashflow={usePersonalCashflow}
+        isSharedBook={data.isSharedBook}
+        onSelectMonth={(next) => {
+          if (next === month) return
+          setNotice(null)
+          setMonth(next)
+        }}
+      />
 
       {payTarget && (
         <PayInstallmentModal

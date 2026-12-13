@@ -28,7 +28,9 @@ import type {
   InstallmentPlan,
   OtEntry,
   OtSettings,
+  SalaryHistoryItem,
   Transaction,
+  WorkDay,
 } from '../../lib/types'
 import * as instApi from '../installments/api'
 import * as ledgerApi from '../ledger/api'
@@ -37,14 +39,19 @@ import * as sharingApi from '../sharing/api'
 
 export interface DashboardSnapshot {
   today: string
+  year: number
   books: BookOption[]
   activeBook: BookOption | null
   isSharedBook: boolean
   editableBooks: BookOption[]
   categories: Category[]
   transactions: Transaction[]
+  yearTransactions: Transaction[]
   ledgerSummary: { income: number; expense: number; balance: number }
   otSettings: OtSettings | null
+  salaryHistory: SalaryHistoryItem[]
+  yearOtEntries: OtEntry[]
+  yearWorkDays: WorkDay[]
   otCycle: string
   otRange: { from: string; to: string } | null
   otEntries: OtEntry[]
@@ -72,10 +79,11 @@ export async function loadDashboard(
   preferredBookId?: string,
 ): Promise<DashboardSnapshot> {
   const today = todayBangkok()
-  const [books, editableBooks, cycleSnapshot, instData, recData] = await Promise.all([
+  const year = Number(month.slice(0, 4)) || Number(today.slice(0, 4))
+  const [books, editableBooks, annualPayroll, instData, recData] = await Promise.all([
     sharingApi.listBooks(userId),
     instApi.listEditableBooks(userId),
-    otApi.loadCyclePayrollSnapshot(userId, month),
+    otApi.loadAnnualPayrollData(userId, year, month),
     instApi.listPlansWithPayments(userId),
     instApi.listRecurringWithSettlements(userId),
   ])
@@ -83,14 +91,17 @@ export async function loadDashboard(
   const activeBook =
     (preferredBookId ? books.find((b) => b.id === preferredBookId) : null) ?? books[0] ?? null
 
-  const [categories, transactions, members] = activeBook
+  const yearFrom = `${year}-01-01`
+  const yearTo = `${year + 1}-01-01`
+  const [categories, yearTransactions, members] = activeBook
     ? await Promise.all([
         ledgerApi.listCategories(activeBook.id),
-        ledgerApi.listTransactions(activeBook.id, month),
+        ledgerApi.listTransactionsInRange(activeBook.id, yearFrom, yearTo),
         sharingApi.listBookMembers(activeBook.id),
       ])
     : [[], [], []]
 
+  const transactions = yearTransactions.filter((t) => t.occurred_on.startsWith(month))
   const isSharedBook = Boolean(activeBook) && (members.length > 1 || activeBook.role !== 'owner')
   const ledgerSummary = summarize(transactions)
 
@@ -139,20 +150,25 @@ export async function loadDashboard(
 
   return {
     today,
+    year,
     books,
     activeBook,
     isSharedBook,
     editableBooks,
     categories,
     transactions,
+    yearTransactions,
     ledgerSummary,
-    otSettings: cycleSnapshot.settings,
-    otCycle: cycleSnapshot.cycle,
-    otRange: cycleSnapshot.range,
-    otEntries: cycleSnapshot.entries,
-    otSummary: cycleSnapshot.otSummary,
-    otWorkedDays: cycleSnapshot.workedDays,
-    payrollSummary: cycleSnapshot.payroll,
+    otSettings: annualPayroll.settings,
+    salaryHistory: annualPayroll.salaryHistory,
+    yearOtEntries: annualPayroll.yearEntries,
+    yearWorkDays: annualPayroll.yearWorkDays,
+    otCycle: annualPayroll.cycle,
+    otRange: annualPayroll.range,
+    otEntries: annualPayroll.entries,
+    otSummary: annualPayroll.otSummary,
+    otWorkedDays: annualPayroll.workedDays,
+    payrollSummary: annualPayroll.payroll,
     planSummaries,
     allInstallmentStats,
     monthInstallments,

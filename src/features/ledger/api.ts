@@ -32,8 +32,11 @@ interface TxJoinRow {
   profiles: { display_name: string | null } | { display_name: string | null }[] | null
 }
 
-export async function listTransactions(bookId: string, month: string): Promise<Transaction[]> {
-  const { from, to } = monthRange(month)
+export async function listTransactionsInRange(
+  bookId: string,
+  from: string,
+  to: string,
+): Promise<Transaction[]> {
   const all: Transaction[] = []
   // Data API จำกัดจำนวนแถวต่อครั้ง จึงดึงเป็นหน้าจนกว่าจะหมด
   for (;;) {
@@ -59,6 +62,11 @@ export async function listTransactions(bookId: string, month: string): Promise<T
     }
     if (page.length === 0) return all
   }
+}
+
+export async function listTransactions(bookId: string, month: string): Promise<Transaction[]> {
+  const { from, to } = monthRange(month)
+  return listTransactionsInRange(bookId, from, to)
 }
 
 export type TransactionInput = Omit<Transaction, 'id'>

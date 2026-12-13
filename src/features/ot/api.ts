@@ -152,6 +152,76 @@ export async function loadCyclePayrollSnapshot(
   }
 }
 
+export interface AnnualPayrollData extends CyclePayrollSnapshot {
+  salaryHistory: SalaryHistoryItem[]
+  yearEntries: OtEntry[]
+  yearWorkDays: WorkDay[]
+}
+
+/** โหลดข้อมูล OT + วันทำงานทั้งปีในรอบเดียว แล้วแยกสรุปรอบเดือนที่เลือกในหน่วยความจำ */
+export async function loadAnnualPayrollData(
+  userId: string,
+  year: number,
+  selectedCycleMonth: string,
+): Promise<AnnualPayrollData> {
+  const [settings, salaryHistory] = await Promise.all([
+    getOtSettings(userId),
+    listSalaryHistory(userId),
+  ])
+  if (!settings) {
+    return {
+      settings: null,
+      cycle: selectedCycleMonth,
+      range: null,
+      entries: [],
+      otSummary: null,
+      workedDays: 0,
+      payroll: null,
+      salaryHistory,
+      yearEntries: [],
+      yearWorkDays: [],
+    }
+  }
+
+  const janRange = cycleDateRange(`${year}-01`, settings.cutoff_day)
+  const decRange = cycleDateRange(`${year}-12`, settings.cutoff_day)
+  const [yearEntries, yearWorkDays] = await Promise.all([
+    listOtEntries(userId, { fromAt: janRange.fromAt, toAt: decRange.toAt }),
+    listWorkDays(userId, { from: janRange.from, to: decRange.to }),
+  ])
+
+  const selectedRange = cycleDateRange(selectedCycleMonth, settings.cutoff_day)
+  const fromMs = Date.parse(selectedRange.fromAt)
+  const toMs = Date.parse(selectedRange.toAt)
+  const entries = yearEntries.filter((e) => {
+    const ms = Date.parse(e.start_at)
+    return ms >= fromMs && ms < toMs
+  })
+  const workDays = yearWorkDays.filter(
+    (w) => w.work_date >= selectedRange.from && w.work_date <= selectedRange.to,
+  )
+
+  return {
+    settings,
+    cycle: selectedCycleMonth,
+    range: { from: selectedRange.from, to: selectedRange.to },
+    entries,
+    otSummary: summarizeOt(entries),
+    workedDays: countTotalWorkedDays(entries, workDays),
+    payroll: calculatePayrollSummary({
+      settings,
+      entries,
+      cycleEndDate: selectedRange.to,
+      salaryHistory,
+      workDays,
+      daysMode: 'logged',
+    }),
+    salaryHistory,
+    yearEntries,
+    yearWorkDays,
+  }
+}
+
 export async function listOtEntries(
   userId: string,
   range?: { fromAt: string; toAt: string },
