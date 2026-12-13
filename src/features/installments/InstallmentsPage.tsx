@@ -464,15 +464,17 @@ export default function InstallmentsPage({ user }: { user: User }) {
     <div className="ledger-page">
       <section className="card inst-strip" aria-label="สรุปยอดผ่อนชำระและรายจ่ายประจำ">
         <div className="inst-strip-cell is-primary">
-          <span className="summary-label"><i className="dot out" aria-hidden="true" />ยอดหนี้ / ผ่อนคงเหลือรวม</span>
+          <div className="strip-primary-meta">
+            <span className="summary-label"><i className="dot out" aria-hidden="true" />ยอดหนี้ / ผ่อนคงเหลือรวม</span>
+            <small className="text-muted">
+              จาก {allStats.activeCount} แผนผ่อน
+              {recurringWithPrincipalCount > 0 ? ` + เงินต้นบ้าน ${recurringWithPrincipalCount}` : ''}
+              {allStats.principalOverrideCount > 0 && recurringWithPrincipalCount === 0
+                ? ' (รวมเงินต้นล่าสุด)'
+                : ''}
+            </small>
+          </div>
           <strong className="ledger-summary-val expense">฿{baht(combinedRemainingDebt)}</strong>
-          <small className="text-muted">
-            จาก {allStats.activeCount} แผนผ่อน
-            {recurringWithPrincipalCount > 0 ? ` + เงินต้นบ้าน ${recurringWithPrincipalCount} รายการ` : ''}
-            {allStats.principalOverrideCount > 0 && recurringWithPrincipalCount === 0
-              ? ' (รวมเงินต้นล่าสุด)'
-              : ''}
-          </small>
         </div>
 
         <div className="inst-strip-cell">
@@ -489,7 +491,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
             ฿{baht(combinedDueSatang / 100)}
           </strong>
           <small className="text-muted">
-            ค้าง {combinedOverdueCount} รายการ / ใกล้ครบ {combinedDueSoonCount} รายการ
+            ค้าง {combinedOverdueCount} · ใกล้ครบ {combinedDueSoonCount}
           </small>
         </div>
 
@@ -497,7 +499,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
           <span className="summary-label"><i className="dot in" aria-hidden="true" />รายการทั้งหมด</span>
           <strong className="ledger-summary-val">{totalItemsAll} รายการ</strong>
           <small className="text-muted">
-            มีงวด {plans.length} / ไม่มีกำหนด {recurringPlans.length}
+            มีงวด {plans.length} · ไม่มีกำหนด {recurringPlans.length}
           </small>
         </div>
       </section>
@@ -538,20 +540,22 @@ export default function InstallmentsPage({ user }: { user: User }) {
               <ul className="due-list">
                 {unifiedDue.map((item) => (
                   <li key={item.key} className="due-row">
-                    <div className="due-meta">
+                    <div className="due-main">
                       <div className="row wrap">
                         <strong>{item.title}</strong>
                         <span className="badge">{item.badgeText}</span>
+                      </div>
+                      <div className="due-sub">
                         <span className={`due-pill ${item.status === 'overdue' ? 'is-overdue' : 'is-soon'}`}>
                           {dueBadgeText(item.daysDelta)}
                         </span>
+                        <small className="text-muted nowrap">ครบกำหนด {item.dueDate}</small>
                       </div>
-                      <small className="text-muted">ครบกำหนด {item.dueDate}</small>
                     </div>
-                    <strong className="tx-amount expense">฿{baht(item.amount)}</strong>
+                    <strong className="tx-amount expense due-amt">฿{baht(item.amount)}</strong>
                     <button
                       type="button"
-                      className="btn-primary btn-sm"
+                      className="btn-primary btn-sm due-btn"
                       disabled={item.disabled}
                       onClick={item.onPay}
                     >
@@ -646,8 +650,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
                                 : 'จ่ายต่อเนื่อง'}
                           </span>
                         </div>
-                        <small className="text-muted">
-                          ฿{baht(Number(s.plan.monthly_amount))}/เดือน · ทุกวันที่ {s.plan.due_day} · เริ่มนับ {s.plan.start_month}
+                        <small className="text-muted plan-subline">
+                          <span className="nowrap">฿{baht(Number(s.plan.monthly_amount))}/เดือน</span>
+                          {' · '}
+                          <span className="nowrap">ทุกวันที่ {s.plan.due_day}</span>
+                          {' · '}
+                          <span className="nowrap">เริ่ม {s.plan.start_month}</span>
                         </small>
                         {(s.plan.mrr_rate != null || s.plan.rate_formula || s.plan.principal_remaining != null) && (
                           <small className="text-muted">

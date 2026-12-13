@@ -333,18 +333,20 @@ export default function Ledger({
         </div>
 
         <div className={`ledger-summary-cell is-balance ${effectiveBalance < 0 ? 'is-negative' : ''}`}>
-          <div className="dash-hero-head">
-            <span className="summary-label"><i className="dot bal" aria-hidden="true" />คงเหลือสุทธิ</span>
-            {effectiveBalance < 0 && (
-              <span className="due-pill is-overdue">ต้องหาเพิ่ม ฿{baht(Math.abs(effectiveBalance))}</span>
-            )}
+          <div className="strip-primary-meta">
+            <div className="dash-hero-head">
+              <span className="summary-label"><i className="dot bal" aria-hidden="true" />คงเหลือสุทธิ</span>
+              {effectiveBalance < 0 && (
+                <span className="due-pill is-overdue">ต้องหาเพิ่ม ฿{baht(Math.abs(effectiveBalance))}</span>
+              )}
+            </div>
+            <small className="text-muted">
+              {effectiveBalance >= 0 ? `สมุด ${activeBook?.name ?? 'ส่วนตัว'} · รอบ ${month}` : `รายจ่ายเกินรายรับในเดือน ${month}`}
+            </small>
           </div>
           <strong className={`ledger-summary-val ${effectiveBalance >= 0 ? 'income' : 'expense'}`}>
             {formatBaht(effectiveBalance)}
           </strong>
-          <small className="text-muted">
-            {effectiveBalance >= 0 ? `สมุด ${activeBook?.name ?? 'ส่วนตัว'} · รอบ ${month}` : `รายจ่ายเกินรายรับในเดือน ${month}`}
-          </small>
         </div>
       </section>
 

@@ -536,22 +536,24 @@ export default function DashboardPage({
             <ul className="due-list">
               {combinedDueList.slice(0, 6).map((item) => (
                 <li key={item.key} className="due-row">
-                  <div className="due-meta">
+                  <div className="due-main">
                     <div className="row wrap">
                       <strong>{item.title}</strong>
                       <span className="badge">{item.badge}</span>
+                    </div>
+                    <div className="due-sub">
                       <span className={`due-pill ${item.status === 'overdue' ? 'is-overdue' : 'is-soon'}`}>
                         {dueText(item.daysDelta)}
                       </span>
+                      <small className="text-muted nowrap">ครบกำหนด {item.dueDate}</small>
                     </div>
-                    <small className="text-muted">ครบกำหนด {item.dueDate}</small>
                   </div>
-                  <strong className="tx-amount expense">
+                  <strong className="tx-amount expense due-amt">
                     {mask(`฿${baht(item.amount)}`)}
                   </strong>
                   <button
                     type="button"
-                    className="btn-primary btn-sm"
+                    className="btn-primary btn-sm due-btn"
                     onClick={item.onPay}
                   >
                     จ่ายงวดนี้

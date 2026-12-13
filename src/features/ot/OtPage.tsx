@@ -277,28 +277,36 @@ export default function OtPage({ user, onOpenSettings }: Props) {
           </div>
         </div>
 
-        <div className="summary">
-          <div className="card summary-card">
-            <span className="summary-label"><i className="dot in" aria-hidden="true" />ยอดรวมรายการ OT</span>
-            <strong className="income">฿{baht(total.totalAmount)}</strong>
-            <small className="text-muted">
-              {total.totalAllowanceAmount + total.totalOtMealAmount > 0
-                ? `ค่าแรง ฿${baht(total.totalAmount - total.totalAllowanceAmount - total.totalOtMealAmount)} + สวัสดิการ ฿${baht(total.totalAllowanceAmount + total.totalOtMealAmount)} · ${loggedWorkDays} วันทำงาน`
-                : `วันทำงานที่ลงในรอบ: ${loggedWorkDays} วัน`}
-            </small>
+        <div className="card ot-summary-strip">
+          <div className="ot-strip-cell is-primary">
+            <div className="strip-primary-meta">
+              <span className="summary-label"><i className="dot in" aria-hidden="true" />ยอดรวมรายการ OT</span>
+              <small className="text-muted">
+                {total.totalAllowanceAmount + total.totalOtMealAmount > 0
+                  ? `ค่าแรง ฿${baht(total.totalAmount - total.totalAllowanceAmount - total.totalOtMealAmount)} · สวัสดิการ ฿${baht(total.totalAllowanceAmount + total.totalOtMealAmount)} · ${loggedWorkDays} วัน`
+                  : `วันทำงานที่ลงในรอบ: ${loggedWorkDays} วัน`}
+              </small>
+            </div>
+            <strong className="ledger-summary-val income">฿{baht(total.totalAmount)}</strong>
           </div>
-          <div className="card summary-card">
+
+          <div className="ot-strip-cell">
             <span className="summary-label"><i className="dot bal" aria-hidden="true" />ชั่วโมงสุทธิรวม</span>
-            <strong>{total.totalHours.toFixed(2)} ชม.</strong>
+            <strong className="ledger-summary-val">{total.totalHours.toFixed(2)} ชม.</strong>
             <small className="text-muted">
-              {Number(settings.workday_ot_rate)}x: {(total.byTypeMinutes.workday_ot / 60).toFixed(1)} · {Number(settings.holiday_work_rate)}x: {(total.byTypeMinutes.holiday_work / 60).toFixed(1)} · {Number(settings.holiday_ot_rate)}x: {(total.byTypeMinutes.holiday_ot / 60).toFixed(1)}
+              <span className="nowrap">{Number(settings.workday_ot_rate)}x {(total.byTypeMinutes.workday_ot / 60).toFixed(1)}</span>
+              {' · '}
+              <span className="nowrap">{Number(settings.holiday_work_rate)}x {(total.byTypeMinutes.holiday_work / 60).toFixed(1)}</span>
+              {' · '}
+              <span className="nowrap">{Number(settings.holiday_ot_rate)}x {(total.byTypeMinutes.holiday_ot / 60).toFixed(1)}</span>
             </small>
           </div>
-          <div className="card summary-card">
+
+          <div className="ot-strip-cell">
             <span className="summary-label">เรต/ชม. (ฐาน ฿{baht(activeBaseSalary)})</span>
-            <strong>฿{baht(currentRate)}</strong>
-            <button type="button" className="btn-link left-link" onClick={onOpenSettings}>
-              แก้ไขตั้งค่า OT &amp; สวัสดิการ →
+            <strong className="ledger-summary-val">฿{baht(currentRate)}</strong>
+            <button type="button" className="btn-link left-link nowrap" onClick={onOpenSettings}>
+              ตั้งค่า OT →
             </button>
           </div>
         </div>
