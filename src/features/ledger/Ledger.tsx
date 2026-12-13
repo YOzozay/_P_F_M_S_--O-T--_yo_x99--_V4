@@ -358,7 +358,7 @@ export default function Ledger({
 
       <section className={`ledger-grid ${canWrite ? '' : 'is-single'}`}>
         {bookId && canWrite && (
-          <div className="ledger-form-col" ref={formColRef}>
+          <div className="ledger-form-col ot-form-col" ref={formColRef}>
             <TransactionForm
               key={`${bookId}:${editing?.id ?? 'new'}`}
               categories={categories}

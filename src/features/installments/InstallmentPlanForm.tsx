@@ -36,8 +36,8 @@ interface Props {
 
 type PlanMode = 'installment' | 'recurring'
 type AmountMode = 'total' | 'per_month'
-const FIXED_MONTH_PRESETS = ['3', '6', '10', '12', '24', '36', '48', '60', '72', '84'] as const
-const VARIABLE_MONTH_PRESETS = ['12', '24', '36', '60', '120', '180', '240', '300', '360', '420'] as const
+const FIXED_MONTH_PRESETS = ['6', '10', '12', '24', '36', '60', '84'] as const
+const VARIABLE_MONTH_PRESETS = ['12', '36', '60', '120', '240', '360'] as const
 
 export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecurring }: Props) {
   const today = todayBangkok()
@@ -62,6 +62,7 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
   const [principalText, setPrincipalText] = useState('')
   const [mrrText, setMrrText] = useState('')
   const [formulaText, setFormulaText] = useState('')
+  const [extraOpen, setExtraOpen] = useState(false)
   const [invalid, setInvalid] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -163,6 +164,7 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
           setPrincipalText('')
           setMrrText('')
           setFormulaText('')
+          setExtraOpen(false)
         }
       } finally {
         setBusy(false)
@@ -209,6 +211,7 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
         setPrincipalText('')
         setMrrText('')
         setFormulaText('')
+        setExtraOpen(false)
       }
     } finally {
       setBusy(false)
@@ -227,26 +230,25 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
     parsedTotal !== null ? Math.round((parsedTotal - paidBeforeAmount) * 100) / 100 : 0
 
   return (
-    <form onSubmit={submit} className="card form">
+    <form onSubmit={submit} className="card form ot-form">
       <div className="form-title">
-        <h2>เพิ่มแผนผ่อน / จ่ายประจำ</h2>
-      </div>
-
-      <div className="segmented" role="group" aria-label="รูปแบบการนับงวด">
-        <button
-          type="button"
-          aria-pressed={mode === 'installment'}
-          onClick={() => switchMode('installment')}
-        >
-          มีกำหนดจำนวนงวด
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'recurring'}
-          onClick={() => switchMode('recurring')}
-        >
-          ไม่มีกำหนด (บ้าน / ประจำ)
-        </button>
+        <h2>เพิ่มรายการ</h2>
+        <div className="segmented segmented-sm" role="group" aria-label="รูปแบบการนับงวด">
+          <button
+            type="button"
+            aria-pressed={mode === 'installment'}
+            onClick={() => switchMode('installment')}
+          >
+            มีจำนวนงวด
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'recurring'}
+            onClick={() => switchMode('recurring')}
+          >
+            ไม่มีกำหนด
+          </button>
+        </div>
       </div>
 
       <label>ชื่อรายการ
@@ -256,10 +258,10 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
           onChange={(e) => setTitle(e.target.value)}
           placeholder={
             mode === 'recurring'
-              ? 'เช่น ค่างวดบ้าน, สินเชื่อบ้าน ธอส., ค่าส่วนกลาง…'
+              ? 'เช่น ค่าบ้าน, เน็ตบ้าน, ค่าไฟ…'
               : isVariable
                 ? 'เช่น สินเชื่อบ้าน 30 ปี…'
-                : 'เช่น ค่างวดรถ, มือถือ, ประกันรถ…'
+                : 'เช่น ค่างวดรถ, มือถือ, ประกัน…'
           }
           maxLength={120}
           required
@@ -268,19 +270,18 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
 
       {mode === 'recurring' ? (
         <>
-          <label>ยอดจ่ายต่อเดือนปัจจุบัน (บาท)
-            <input
-              className="input-base"
-              inputMode="decimal"
-              value={recurringAmountText}
-              onChange={(e) => setRecurringAmountText(e.target.value)}
-              placeholder="เช่น 15500"
-              required
-            />
-          </label>
-
-          <div className="form-row-2">
-            <label>ครบกำหนดทุกวันที่ (1–31)
+          <div className="ot-field-row">
+            <label>ยอดต่อเดือน (฿)
+              <input
+                className="input-base"
+                inputMode="decimal"
+                value={recurringAmountText}
+                onChange={(e) => setRecurringAmountText(e.target.value)}
+                placeholder="เช่น 10000"
+                required
+              />
+            </label>
+            <label>ครบกำหนดวันที่
               <input
                 className="input-base"
                 type="number"
@@ -291,203 +292,168 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
                 onChange={(e) => setDueDayText(e.target.value)}
                 required
               />
-              <small className="text-muted">หากเดือนไหนมีวันน้อยกว่า จะยึดวันสิ้นเดือนให้อัตโนมัติ</small>
             </label>
+          </div>
 
-            <div>
-              <MonthPickerField
-                label="เริ่มนับตั้งแต่เดือน"
-                value={startMonth}
-                onChange={setStartMonth}
-              />
-              <span className="preset-row" style={{ marginTop: 6 }}>
-                <button
-                  type="button"
-                  className={`btn-chip ${startMonth === currentMonth ? 'active' : ''}`}
-                  onClick={() => setStartMonth(currentMonth)}
-                >
-                  เดือนนี้ ({currentMonth})
-                </button>
-                <button
-                  type="button"
-                  className={`btn-chip ${startMonth === nextMonth ? 'active' : ''}`}
-                  onClick={() => setStartMonth(nextMonth)}
-                >
-                  เดือนหน้า ({nextMonth})
-                </button>
-              </span>
+          <div>
+            <MonthPickerField
+              label="เริ่มนับตั้งแต่เดือน"
+              value={startMonth}
+              onChange={setStartMonth}
+            />
+            <div className="preset-row" style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className={`btn-chip ${startMonth === currentMonth ? 'active' : ''}`}
+                onClick={() => setStartMonth(currentMonth)}
+              >
+                เดือนนี้ ({currentMonth})
+              </button>
+              <button
+                type="button"
+                className={`btn-chip ${startMonth === nextMonth ? 'active' : ''}`}
+                onClick={() => setStartMonth(nextMonth)}
+              >
+                เดือนหน้า ({nextMonth})
+              </button>
             </div>
           </div>
 
-          <div className="holiday-allowance-box">
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={trackHouseMeta}
-                onChange={(e) => setTrackHouseMeta(e.target.checked)}
-              />
-              <span>ระบุเงินต้นคงเหลือ / MRR (สำหรับค่างวดบ้าน)</span>
-            </label>
-            {trackHouseMeta ? (
-              <>
-                <label>เงินต้นคงเหลือปัจจุบัน (บาท · ไม่บังคับ)
-                  <input
-                    className="input-base"
-                    inputMode="decimal"
-                    value={principalText}
-                    onChange={(e) => setPrincipalText(e.target.value)}
-                    placeholder="เช่น 2850000"
-                  />
-                </label>
-                <div className="form-row-2">
-                  <label>MRR ปัจจุบัน (% · ไม่บังคับ)
+          <details
+            className="ot-extra"
+            open={extraOpen}
+            onToggle={(e) => setExtraOpen(e.currentTarget.open)}
+          >
+            <summary>
+              <span className="ot-extra-title">เงินต้น &amp; MRR (ค่างวดบ้าน)</span>
+              <span className="ot-extra-pills">
+                {trackHouseMeta && <span className="ot-extra-pill ot-meal">MRR</span>}
+              </span>
+            </summary>
+            <div className="ot-extra-body">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={trackHouseMeta}
+                  onChange={(e) => setTrackHouseMeta(e.target.checked)}
+                />
+                <span>ระบุเงินต้นคงเหลือ / MRR</span>
+              </label>
+              {trackHouseMeta ? (
+                <>
+                  <label>เงินต้นคงเหลือปัจจุบัน (บาท)
                     <input
                       className="input-base"
                       inputMode="decimal"
-                      value={mrrText}
-                      onChange={(e) => setMrrText(e.target.value)}
-                      placeholder="เช่น 6.80"
+                      value={principalText}
+                      onChange={(e) => setPrincipalText(e.target.value)}
+                      placeholder="เช่น 2850000"
                     />
                   </label>
-                  <label>สูตรดอกเบี้ย (ไม่บังคับ)
-                    <input
-                      className="input-base"
-                      value={formulaText}
-                      onChange={(e) => setFormulaText(e.target.value)}
-                      placeholder="เช่น MRR - 1.50%"
-                      maxLength={120}
-                    />
-                  </label>
-                </div>
-              </>
-            ) : (
-              <small className="text-muted">
-                เหมาะกับบิลรายเดือนทุกประเภท (ค่าเน็ต, ค่าน้ำ, ค่าไฟ, ค่าเช่า, ค่าส่วนกลาง) — แก้ไขยอดตอนกดจ่ายจริงได้
-              </small>
-            )}
-          </div>
+                  <div className="ot-field-row">
+                    <label>MRR (%)
+                      <input
+                        className="input-base"
+                        inputMode="decimal"
+                        value={mrrText}
+                        onChange={(e) => setMrrText(e.target.value)}
+                        placeholder="เช่น 6.80"
+                      />
+                    </label>
+                    <label>สูตรดอกเบี้ย
+                      <input
+                        className="input-base"
+                        value={formulaText}
+                        onChange={(e) => setFormulaText(e.target.value)}
+                        placeholder="MRR - 1.50%"
+                        maxLength={120}
+                      />
+                    </label>
+                  </div>
+                </>
+              ) : (
+                <small className="text-muted">
+                  เหมาะกับบิลรายเดือนทุกประเภท (ค่าเน็ต, ค่าน้ำ, ค่าไฟ, ค่าบ้าน) — แก้ไขยอดตอนกดจ่ายจริงได้
+                </small>
+              )}
+            </div>
+          </details>
         </>
       ) : (
         <>
-          <div className="segmented" role="group" aria-label="ประเภทแผนผ่อนชำระ">
-            <button
-              type="button"
-              aria-pressed={!isVariable}
-              onClick={() => selectInstallmentType(false)}
-            >
-              ค่างวดคงที่ (รถ / สินค้า)
-            </button>
-            <button
-              type="button"
-              aria-pressed={isVariable}
-              onClick={() => selectInstallmentType(true)}
-            >
-              ปรับตาม MRR (ระบุงวด)
-            </button>
-          </div>
-
-          {isVariable && (
-            <div className="holiday-allowance-box">
-              <label>เงินต้นคงเหลือปัจจุบัน (บาท · ไม่บังคับ)
+          <div className="inst-amount-row">
+            <div className="inst-amount-col">
+              <div className="inst-amount-head">
+                <label htmlFor="inst-amount-input">
+                  {amountMode === 'total' ? 'ยอดรวม (฿)' : 'ต่องวด (฿)'}
+                </label>
+                <div className="inst-mini-switch" role="group" aria-label="วิธีกำหนดยอดผ่อน">
+                  <button
+                    type="button"
+                    aria-pressed={amountMode === 'total'}
+                    onClick={() => setAmountMode('total')}
+                  >
+                    รวม
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={amountMode === 'per_month'}
+                    onClick={() => setAmountMode('per_month')}
+                  >
+                    งวด
+                  </button>
+                </div>
+              </div>
+              {amountMode === 'total' ? (
                 <input
+                  id="inst-amount-input"
                   className="input-base"
                   inputMode="decimal"
-                  value={principalText}
-                  onChange={(e) => setPrincipalText(e.target.value)}
-                  placeholder="เช่น 2850000"
+                  value={totalText}
+                  onChange={(e) => setTotalText(e.target.value)}
+                  placeholder="0.00"
+                  required
                 />
-              </label>
-              <div className="form-row-2">
-                <label>MRR ปัจจุบัน (% · ไม่บังคับ)
-                  <input
-                    className="input-base"
-                    inputMode="decimal"
-                    value={mrrText}
-                    onChange={(e) => setMrrText(e.target.value)}
-                    placeholder="เช่น 6.80"
-                  />
-                </label>
-                <label>สูตรดอกเบี้ย (ไม่บังคับ)
-                  <input
-                    className="input-base"
-                    value={formulaText}
-                    onChange={(e) => setFormulaText(e.target.value)}
-                    placeholder="เช่น MRR - 1.50%"
-                    maxLength={120}
-                  />
-                </label>
-              </div>
-              <small className="text-muted">
-                กรอกตามค่างวดที่จ่ายจริงตอนนี้ก่อนได้ เมื่อธนาคารปรับ MRR หรือครบช่วงโปรฯ ค่อยกดปรับค่างวดงวดที่เหลือภายหลัง
-              </small>
+              ) : (
+                <input
+                  id="inst-amount-input"
+                  className="input-base"
+                  inputMode="decimal"
+                  value={perMonthText}
+                  onChange={(e) => setPerMonthText(e.target.value)}
+                  placeholder="เช่น 12220"
+                  required
+                />
+              )}
             </div>
-          )}
 
-          <div className="segmented" role="group" aria-label="วิธีกำหนดยอดผ่อน">
-            <button
-              type="button"
-              aria-pressed={amountMode === 'total'}
-              onClick={() => setAmountMode('total')}
-            >
-              ยอดรวมทั้งหมด
-            </button>
-            <button
-              type="button"
-              aria-pressed={amountMode === 'per_month'}
-              onClick={() => setAmountMode('per_month')}
-            >
-              ค่างวดต่อเดือน
-            </button>
+            <label>จำนวนงวด
+              <input
+                className="input-base"
+                type="number"
+                min="1"
+                max={INSTALLMENT_MAX_MONTHS}
+                step="1"
+                value={monthsText}
+                onChange={(e) => setMonthsText(e.target.value)}
+                required
+              />
+            </label>
           </div>
 
-          {amountMode === 'total' ? (
-            <label>ยอดรวมทั้งหมด (บาท · รวมดอกเบี้ยแล้ว)
-              <input
-                className="input-base"
-                inputMode="decimal"
-                value={totalText}
-                onChange={(e) => setTotalText(e.target.value)}
-                placeholder="0.00"
-                required
-              />
-            </label>
-          ) : (
-            <label>ค่างวดต่อเดือน (บาท)
-              <input
-                className="input-base"
-                inputMode="decimal"
-                value={perMonthText}
-                onChange={(e) => setPerMonthText(e.target.value)}
-                placeholder="เช่น 12220"
-                required
-              />
-            </label>
-          )}
-
-          <label>จำนวนงวด (เดือน)
-            <input
-              className="input-base"
-              type="number"
-              min="1"
-              max={INSTALLMENT_MAX_MONTHS}
-              step="1"
-              value={monthsText}
-              onChange={(e) => setMonthsText(e.target.value)}
-              required
-            />
-            <span className="preset-row">
-              {monthPresets.map((m) => (
-                <button
-                  type="button"
-                  key={m}
-                  className={`btn-chip ${monthsText === m ? 'active' : ''}`}
-                  onClick={() => setMonthsText(m)}
-                >
-                  {m} งวด
-                </button>
-              ))}
-            </span>
-          </label>
+          <div className="preset-row ot-hour-presets" role="group" aria-label="เลือกจำนวนงวดด่วน">
+            {monthPresets.map((m) => (
+              <button
+                type="button"
+                key={m}
+                className={`btn-chip ${monthsText === m ? 'active' : ''}`}
+                aria-pressed={monthsText === m}
+                onClick={() => setMonthsText(m)}
+              >
+                {m} งวด
+              </button>
+            ))}
+          </div>
 
           <DatePickerField
             label="วันครบกำหนดงวดแรก"
@@ -496,18 +462,35 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
             required
           />
 
-          <label>ชำระไปแล้วก่อนหน้า (งวด · บันทึกย้อนหลัง)
-            <input
-              className="input-base"
-              type="number"
-              min="0"
-              max={validMonths ? parsedMonths : INSTALLMENT_MAX_MONTHS}
-              step="1"
-              value={initialPaidText}
-              onChange={(e) => setInitialPaidText(e.target.value)}
-            />
-            {suggestedPaid > 0 && (
-              <span className="preset-row">
+          <details
+            className="ot-extra"
+            open={extraOpen}
+            onToggle={(e) => setExtraOpen(e.currentTarget.open)}
+          >
+            <summary>
+              <span className="ot-extra-title">ย้อนหลัง &amp; ปรับตาม MRR</span>
+              <span className="ot-extra-pills">
+                {parsedInitialPaid > 0 && <span className="ot-extra-pill">ย้อนหลัง {parsedInitialPaid}</span>}
+                {isVariable && <span className="ot-extra-pill ot-meal">MRR</span>}
+                {suggestedPaid > 0 && parsedInitialPaid === 0 && (
+                  <span className="ot-extra-pill muted">ผ่านมา {suggestedPaid} งวด</span>
+                )}
+              </span>
+            </summary>
+
+            <div className="ot-extra-body">
+              <label>ชำระไปแล้วก่อนหน้า (งวด · ย้อนหลัง)
+                <input
+                  className="input-base"
+                  type="number"
+                  min="0"
+                  max={validMonths ? parsedMonths : INSTALLMENT_MAX_MONTHS}
+                  step="1"
+                  value={initialPaidText}
+                  onChange={(e) => setInitialPaidText(e.target.value)}
+                />
+              </label>
+              {suggestedPaid > 0 && (
                 <button
                   type="button"
                   className="btn-chip"
@@ -515,12 +498,52 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
                 >
                   คำนวณครบถึงก่อนวันนี้ ({suggestedPaid} งวด)
                 </button>
-              </span>
-            )}
-            <small className="text-muted">
-              ใส่ 0 สำหรับแผนใหม่; งวดย้อนหลังจะถูกมาร์คจ่ายแล้วโดยไม่สร้างรายจ่ายย้อนหลังในสมุดบัญชี
-            </small>
-          </label>
+              )}
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={isVariable}
+                  onChange={(e) => selectInstallmentType(e.target.checked)}
+                />
+                <span>ค่างวดปรับตาม MRR / ดอกเบี้ยลอยตัว</span>
+              </label>
+
+              {isVariable && (
+                <div className="holiday-allowance-box">
+                  <label>เงินต้นคงเหลือปัจจุบัน (บาท · ไม่บังคับ)
+                    <input
+                      className="input-base"
+                      inputMode="decimal"
+                      value={principalText}
+                      onChange={(e) => setPrincipalText(e.target.value)}
+                      placeholder="เช่น 2850000"
+                    />
+                  </label>
+                  <div className="ot-field-row">
+                    <label>MRR (%)
+                      <input
+                        className="input-base"
+                        inputMode="decimal"
+                        value={mrrText}
+                        onChange={(e) => setMrrText(e.target.value)}
+                        placeholder="6.80"
+                      />
+                    </label>
+                    <label>สูตรดอกเบี้ย
+                      <input
+                        className="input-base"
+                        value={formulaText}
+                        onChange={(e) => setFormulaText(e.target.value)}
+                        placeholder="MRR - 1.50%"
+                        maxLength={120}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
         </>
       )}
 

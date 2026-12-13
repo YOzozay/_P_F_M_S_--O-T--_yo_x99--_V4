@@ -30,11 +30,18 @@ export default function SettingsPage({
 
   return (
     <div className="settings-layout">
-      <OtSettingsCard
-        userId={userId}
-        externalSalary={syncedSalary}
-        onGoToOt={onGoToOt}
-      />
+      <div className="settings-main">
+        <OtSettingsCard
+          userId={userId}
+          externalSalary={syncedSalary}
+          onGoToOt={onGoToOt}
+        />
+
+        <div className="settings-lower-grid">
+          <BackupCard userId={userId} userEmail={userEmail} />
+          <TelegramCard userId={userId} />
+        </div>
+      </div>
 
       <div className="settings-side">
         <SalaryHistoryCard
@@ -51,10 +58,6 @@ export default function SettingsPage({
           onOpenLedgerBook={onOpenLedgerBook}
           onBooksChanged={onBooksChanged}
         />
-
-        <BackupCard userId={userId} userEmail={userEmail} />
-
-        <TelegramCard userId={userId} />
       </div>
     </div>
   )
