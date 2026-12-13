@@ -58,6 +58,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [mobileFormOpen, setMobileFormOpen] = useState(false)
 
   const request = useRef(0)
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
@@ -111,6 +112,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
           ? `สร้างแผน "${created.title}" จำนวน ${created.months} งวด (บันทึกจ่ายย้อนหลังแล้ว ${input.initial_paid_months} งวด) เรียบร้อยแล้ว`
           : `สร้างแผน "${created.title}" จำนวน ${created.months} งวดเรียบร้อยแล้ว`,
       )
+      setMobileFormOpen(false)
       await latestReload.current()
       return true
     } catch (e) {
@@ -134,6 +136,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
       setNotice(
         `เพิ่มรายการจ่ายประจำ "${created.title}" เดือนละ ฿${baht(Number(created.monthly_amount))} (เริ่มนับ ${created.start_month}) เรียบร้อยแล้ว`,
       )
+      setMobileFormOpen(false)
       await latestReload.current()
       return true
     } catch (e) {
@@ -454,40 +457,47 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const totalItemsAll = plans.length + recurringPlans.length
   const totalActiveAll = allStats.activeCount + activeRecurringCount
   const totalClosedAll = allStats.completedCount + pausedRecurringCount
+  const showFormOnMobile = mobileFormOpen || (!loading && totalItemsAll === 0)
+  const showGroupLabels = filteredRecurring.length > 0 && filteredSummaries.length > 0
 
   return (
     <div className="ledger-page">
-      <section className="installments-top" aria-label="สรุปยอดผ่อนชำระและรายจ่ายประจำ">
-        <div className="card summary-card">
+      <section className="card inst-strip" aria-label="สรุปยอดผ่อนชำระและรายจ่ายประจำ">
+        <div className="inst-strip-cell is-primary">
           <span className="summary-label"><i className="dot out" aria-hidden="true" />ยอดหนี้ / ผ่อนคงเหลือรวม</span>
-          <strong className="expense">฿{baht(combinedRemainingDebt)}</strong>
+          <strong className="ledger-summary-val expense">฿{baht(combinedRemainingDebt)}</strong>
           <small className="text-muted">
             จาก {allStats.activeCount} แผนผ่อน
             {recurringWithPrincipalCount > 0 ? ` + เงินต้นบ้าน ${recurringWithPrincipalCount} รายการ` : ''}
             {allStats.principalOverrideCount > 0 && recurringWithPrincipalCount === 0
-              ? ' · ใช้เงินต้นคงเหลือบ้านล่าสุด'
+              ? ' (รวมเงินต้นล่าสุด)'
               : ''}
           </small>
         </div>
 
-        <div className="card summary-card">
-          <span className="summary-label">
-            <i className={`dot ${combinedOverdueCount > 0 ? 'out' : 'bal'}`} aria-hidden="true" />
-            ค้างชำระ / ใกล้ครบกำหนด (7 วัน)
-          </span>
-          <strong className={combinedOverdueCount > 0 ? 'expense' : ''}>
+        <div className="inst-strip-cell">
+          <div className="dash-hero-head">
+            <span className="summary-label">
+              <i className={`dot ${combinedOverdueCount > 0 ? 'out' : 'bal'}`} aria-hidden="true" />
+              ค้าง / ใกล้ครบ (7 วัน)
+            </span>
+            {combinedOverdueCount > 0 && (
+              <span className="due-pill is-overdue">ค้าง {combinedOverdueCount}</span>
+            )}
+          </div>
+          <strong className={`ledger-summary-val ${combinedOverdueCount > 0 ? 'expense' : ''}`}>
             ฿{baht(combinedDueSatang / 100)}
           </strong>
           <small className="text-muted">
-            ค้าง {combinedOverdueCount} รายการ · ใกล้ครบ {combinedDueSoonCount} รายการ
+            ค้าง {combinedOverdueCount} รายการ / ใกล้ครบ {combinedDueSoonCount} รายการ
           </small>
         </div>
 
-        <div className="card summary-card">
+        <div className="inst-strip-cell">
           <span className="summary-label"><i className="dot in" aria-hidden="true" />รายการทั้งหมด</span>
-          <strong>{totalItemsAll} รายการ</strong>
+          <strong className="ledger-summary-val">{totalItemsAll} รายการ</strong>
           <small className="text-muted">
-            มีงวด {plans.length} · ไม่มีกำหนด {recurringPlans.length}
+            มีงวด {plans.length} / ไม่มีกำหนด {recurringPlans.length}
           </small>
         </div>
       </section>
@@ -495,8 +505,21 @@ export default function InstallmentsPage({ user }: { user: User }) {
       {error && <p className="error-banner" role="alert">เกิดข้อผิดพลาด: {error}</p>}
       {notice && <p className="success-banner" role="status">{notice}</p>}
 
+      {totalItemsAll > 0 && (
+        <div className="inst-mobile-add-bar">
+          <button
+            type="button"
+            className={mobileFormOpen ? 'btn-outline full' : 'btn-primary full'}
+            aria-expanded={mobileFormOpen}
+            onClick={() => setMobileFormOpen((v) => !v)}
+          >
+            {mobileFormOpen ? 'ซ่อนฟอร์มเพิ่มแผนผ่อน / บิลประจำ' : '+ เพิ่มแผนผ่อน / บิลประจำใหม่'}
+          </button>
+        </div>
+      )}
+
       <section className="ledger-grid">
-        <div className="ledger-form-col">
+        <div className={`ledger-form-col ot-form-col inst-form-col ${showFormOnMobile ? 'is-mobile-open' : ''}`}>
           <InstallmentPlanForm
             onCreateInstallment={handleCreateInstallment}
             onCreateRecurring={handleCreateRecurring}
@@ -586,6 +609,9 @@ export default function InstallmentsPage({ user }: { user: User }) {
             </div>
           ) : (
             <div className="stack-col">
+              {showGroupLabels && (
+                <h3 className="inst-section-label">บิล &amp; รายจ่ายประจำ — ไม่มีกำหนดจบ ({filteredRecurring.length})</h3>
+              )}
               {filteredRecurring.map((s: RecurringSummary) => {
                 const isOpen = Boolean(expandedRecurring[s.plan.id])
                 const isDeletingPlan = deletingPlanIds.has(s.plan.id)
@@ -603,7 +629,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                       <div className="plan-title-wrap">
                         <div className="row wrap">
                           <h3>{s.plan.title}</h3>
-                          <span className="badge">ไม่มีกำหนดจบ</span>
+                          <span className="badge inst-badge-recurring">ไม่มีกำหนดจบ</span>
                           <span
                             className={`due-pill ${
                               !s.plan.is_active
@@ -796,6 +822,9 @@ export default function InstallmentsPage({ user }: { user: User }) {
                 )
               })}
 
+              {showGroupLabels && (
+                <h3 className="inst-section-label">แผนผ่อนชำระ — มีจำนวนงวด ({filteredSummaries.length})</h3>
+              )}
               {filteredSummaries.map((s) => {
                 const isOpen = Boolean(expanded[s.plan.id])
                 const isRenaming = renamingId === s.plan.id
@@ -839,7 +868,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                         ) : (
                           <div className="row wrap">
                             <h3>{s.plan.title}</h3>
-                            {s.plan.is_variable && <span className="badge">ปรับตาม MRR</span>}
+                            {s.plan.is_variable && <span className="badge inst-badge-mrr">ปรับตาม MRR</span>}
                             <span className={`due-pill ${s.isCompleted ? 'is-paid' : s.overdueCount > 0 ? 'is-overdue' : 'is-soon'}`}>
                               {s.isCompleted
                                 ? 'ผ่อนครบแล้ว'

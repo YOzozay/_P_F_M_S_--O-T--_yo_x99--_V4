@@ -33,6 +33,7 @@ export default function Ledger({
   const [booksLoading, setBooksLoading] = useState(true)
   const [booksError, setBooksError] = useState('')
   const [month, setMonth] = useState(() => todayBangkok().slice(0, 7))
+  const [kindFilter, setKindFilter] = useState<'all' | Kind>('all')
   const [filter, setFilter] = useState('')
   const [categories, setCategories] = useState<Category[]>([])
   const [rows, setRows] = useState<Transaction[]>([])
@@ -90,6 +91,7 @@ export default function Ledger({
     if (!bookId) return
     const mine = ++metaReq.current
     setEditing(null)
+    setKindFilter('all')
     setFilter('')
     setCategories([])
     setHasMultipleMembers(false)
@@ -204,7 +206,12 @@ export default function Ledger({
   const nameOf = (id: string | null) =>
     id ? (categories.find((c) => c.id === id)?.name ?? 'ไม่ระบุหมวด') : 'ไม่ระบุหมวด'
   const total = summarize(rows)
-  const shown = filter ? rows.filter((r) => (r.category_id ?? 'none') === filter) : rows
+  const expenseCount = rows.filter((r) => r.kind === 'expense').length
+  const shown = rows.filter((r) => {
+    if (kindFilter !== 'all' && r.kind !== kindFilter) return false
+    if (filter && (r.category_id ?? 'none') !== filter) return false
+    return true
+  })
   const shownTotal = summarize(shown)
 
   const autoSalaryNet = !isSharedBook && cyclePayroll?.payroll ? cyclePayroll.payroll.netIncome : 0
@@ -212,131 +219,138 @@ export default function Ledger({
   const useAutoSalary = hasAutoSalary && includeAutoSalary
   const effectiveIncome = (toSatang(total.income) + (useAutoSalary ? toSatang(autoSalaryNet) : 0)) / 100
   const effectiveBalance = (toSatang(effectiveIncome) - toSatang(total.expense)) / 100
-  const showAutoSalaryRow = useAutoSalary && filter === ''
+  const showAutoSalaryRow = useAutoSalary && filter === '' && kindFilter !== 'expense'
   const footerNet = (toSatang(shownTotal.balance) + (showAutoSalaryRow ? toSatang(autoSalaryNet) : 0)) / 100
 
   return (
     <div className="ledger-page">
-      <section className="ledger-top" aria-label="สรุปเดือนนี้">
-        <div className="card month-card">
-          <div className="book-switcher-head">
-            <label>สมุดบัญชี
-              <select
-                className="select-base"
-                aria-label="สมุดบัญชี"
-                value={bookId}
-                onChange={(e) => {
-                  const nextId = e.target.value
-                  if (nextId !== bookId) {
-                    setRows([])
-                    setTxError('')
-                    setActionError('')
-                  }
-                  onSelectBook(nextId)
-                }}
-                disabled={books.length === 0}
-              >
-                {books.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="row wrap">
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => {
-                  setNewBookOpen((v) => !v)
-                  setActionError('')
-                }}
-              >
-                {newBookOpen ? 'ปิด' : '+ สมุดใหม่'}
-              </button>
-              <button type="button" className="btn-link" onClick={onOpenSharing}>
-                แชร์ / สมาชิก →
-              </button>
-            </div>
+      <section className="card dash-toolbar" aria-label="ตัวกรองสมุดบัญชีและเดือน">
+        <div className="dash-toolbar-filters">
+          <div className="dash-filter-item">
+            <MonthPickerField
+              label="เดือน"
+              value={month}
+              onChange={(next) => {
+                if (next === month) return
+                setMonth(next)
+                setRows([])
+                setEditing(null)
+                setTxError('')
+                setActionError('')
+              }}
+            />
           </div>
+          <label className="dash-filter-item">สมุดบัญชี
+            <select
+              className="select-base"
+              aria-label="สมุดบัญชี"
+              value={bookId}
+              onChange={(e) => {
+                const nextId = e.target.value
+                if (nextId !== bookId) {
+                  setRows([])
+                  setTxError('')
+                  setActionError('')
+                }
+                onSelectBook(nextId)
+              }}
+              disabled={books.length === 0}
+            >
+              {books.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}{b.role !== 'owner' ? ` (${ROLE_LABEL[b.role]})` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
-          {newBookOpen && (
-            <form onSubmit={handleQuickCreateBook} className="book-quick-form">
-              <input
-                className="input-base"
-                value={newBookName}
-                onChange={(e) => setNewBookName(e.target.value)}
-                placeholder="ชื่อสมุด เช่น ทริป…"
-                maxLength={80}
-                required
-              />
-              <button type="submit" className="btn-primary btn-sm" disabled={creatingBook}>
-                {creatingBook ? '…' : 'สร้าง'}
-              </button>
-            </form>
+        <div className="dash-toolbar-actions">
+          {hasAutoSalary && (
+            <button
+              type="button"
+              className={`btn-chip ${includeAutoSalary ? 'active' : ''}`}
+              aria-pressed={includeAutoSalary}
+              onClick={() => setIncludeAutoSalary((v) => !v)}
+            >
+              รวมเงินเดือน+OT
+            </button>
           )}
-
-          <MonthPickerField
-            label="เดือน"
-            value={month}
-            onChange={(next) => {
-              if (next === month) return
-              setMonth(next)
-              setRows([])
-              setEditing(null)
-              setTxError('')
+          <button
+            type="button"
+            className="btn-outline btn-sm"
+            aria-expanded={newBookOpen}
+            onClick={() => {
+              setNewBookOpen((v) => !v)
               setActionError('')
             }}
-          />
+          >
+            {newBookOpen ? 'ปิดสร้างสมุด' : '+ สมุดใหม่'}
+          </button>
+          <button type="button" className="btn-outline btn-sm" onClick={onOpenSharing}>
+            แชร์ / สมาชิก
+          </button>
+        </div>
 
-          {hasAutoSalary && (
-            <div className="preset-row">
-              <button
-                type="button"
-                className={`btn-chip ${includeAutoSalary ? 'active' : ''}`}
-                aria-pressed={includeAutoSalary}
-                onClick={() => setIncludeAutoSalary((v) => !v)}
-              >
-                รวมเงินเดือน+OT อัตโนมัติ
-              </button>
-            </div>
+        {newBookOpen && (
+          <form onSubmit={handleQuickCreateBook} className="book-quick-form ledger-new-book-form">
+            <input
+              className="input-base"
+              aria-label="ชื่อสมุดบัญชีใหม่"
+              value={newBookName}
+              onChange={(e) => setNewBookName(e.target.value)}
+              placeholder="ชื่อสมุดใหม่ เช่น ทริป, ค่าบ้านร่วม…"
+              maxLength={80}
+              required
+            />
+            <button type="submit" className="btn-primary btn-sm" disabled={creatingBook}>
+              {creatingBook ? 'กำลังสร้าง…' : 'สร้างสมุด'}
+            </button>
+          </form>
+        )}
+      </section>
+
+      <section className="card ledger-summary-strip" aria-label="สรุปรายรับรายจ่ายประจำเดือน">
+        <div className="ledger-summary-cell">
+          <span className="summary-label">
+            <i className={`dot ${effectiveIncome >= 0 ? 'in' : 'out'}`} aria-hidden="true" />
+            รายรับรวม
+          </span>
+          <strong className={`ledger-summary-val ${effectiveIncome >= 0 ? 'income' : 'expense'}`}>
+            {formatBaht(effectiveIncome)}
+          </strong>
+          {useAutoSalary && (
+            <small className="text-muted">
+              เงินเดือน+OT {formatBaht(autoSalaryNet)}{total.income > 0 ? ` / อื่น ฿${baht(total.income)}` : ''}
+            </small>
           )}
         </div>
 
-        <div className="summary">
-          <div className="card summary-card">
-            <span className="summary-label">
-              <i className={`dot ${effectiveIncome >= 0 ? 'in' : 'out'}`} aria-hidden="true" />
-              รายรับ
-            </span>
-            <strong className={effectiveIncome >= 0 ? 'income' : 'expense'}>
-              {formatBaht(effectiveIncome)}
-            </strong>
-            {useAutoSalary && (
-              <small className="text-muted">
-                เงินเดือน+OT {formatBaht(autoSalaryNet)}{total.income > 0 ? ` + อื่น ฿${baht(total.income)}` : ''}
-              </small>
-            )}
-          </div>
-          <div className="card summary-card">
-            <span className="summary-label"><i className="dot out" aria-hidden="true" />รายจ่าย</span>
-            <strong className="expense">฿{baht(total.expense)}</strong>
-          </div>
-          <div className="card summary-card">
-            <span className="summary-label"><i className="dot bal" aria-hidden="true" />คงเหลือ</span>
-            <strong className={effectiveBalance >= 0 ? 'income' : 'expense'}>
-              {formatBaht(effectiveBalance)}
-            </strong>
+        <div className="ledger-summary-cell">
+          <span className="summary-label"><i className="dot out" aria-hidden="true" />รายจ่ายรวม</span>
+          <strong className="ledger-summary-val expense">฿{baht(total.expense)}</strong>
+          <small className="text-muted">{expenseCount} รายการในเดือนนี้</small>
+        </div>
+
+        <div className={`ledger-summary-cell is-balance ${effectiveBalance < 0 ? 'is-negative' : ''}`}>
+          <div className="dash-hero-head">
+            <span className="summary-label"><i className="dot bal" aria-hidden="true" />คงเหลือสุทธิ</span>
             {effectiveBalance < 0 && (
-              <small className="expense">ยอดที่ต้องหาเพิ่ม ฿{baht(Math.abs(effectiveBalance))}</small>
+              <span className="due-pill is-overdue">ต้องหาเพิ่ม ฿{baht(Math.abs(effectiveBalance))}</span>
             )}
           </div>
+          <strong className={`ledger-summary-val ${effectiveBalance >= 0 ? 'income' : 'expense'}`}>
+            {formatBaht(effectiveBalance)}
+          </strong>
+          <small className="text-muted">
+            {effectiveBalance >= 0 ? `สมุด ${activeBook?.name ?? 'ส่วนตัว'} · รอบ ${month}` : `รายจ่ายเกินรายรับในเดือน ${month}`}
+          </small>
         </div>
       </section>
 
       {activeBook && !canWrite && (
         <p className="info-hint" role="status">
-          สมุด "{activeBook.name}" · สิทธิ์: {ROLE_LABEL[activeBook.role]} — สามารถดูรายการได้อย่างเดียว ไม่สามารถเพิ่ม แก้ไข หรือลบรายการได้
+          สมุด "{activeBook.name}" (สิทธิ์ {ROLE_LABEL[activeBook.role]}) — สามารถดูรายการได้อย่างเดียว ไม่สามารถเพิ่ม แก้ไข หรือลบรายการได้
         </p>
       )}
 
@@ -385,22 +399,38 @@ export default function Ledger({
         )}
 
         <div className="ledger-list-col">
-          <div className="ledger-list-header">
-            <h2>
-              รายการ ({shown.length + (showAutoSalaryRow ? 1 : 0)})
-              {activeBook && isSharedBook && (
-                <span className="badge" style={{ marginLeft: 8 }}>สมุดแชร์</span>
-              )}
-            </h2>
-            <label>กรองหมวดหมู่
-              <select className="select-base" value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="">ทั้งหมด</option>
-                <option value="none">ไม่ระบุ</option>
+          <div className="ledger-list-header ledger-list-toolbar">
+            <div className="row wrap">
+              <h2>รายการ ({shown.length + (showAutoSalaryRow ? 1 : 0)})</h2>
+              {activeBook && isSharedBook && <span className="badge">สมุดแชร์</span>}
+            </div>
+            <div className="ledger-filter-controls">
+              <div className="preset-row" role="group" aria-label="กรองประเภทรายการ">
+                {(['all', 'expense', 'income'] as const).map((k) => (
+                  <button
+                    type="button"
+                    key={k}
+                    className={`btn-chip ${kindFilter === k ? 'active' : ''}`}
+                    aria-pressed={kindFilter === k}
+                    onClick={() => setKindFilter(k)}
+                  >
+                    {k === 'all' ? 'ทั้งหมด' : k === 'expense' ? 'รายจ่าย' : 'รายรับ'}
+                  </button>
+                ))}
+              </div>
+              <select
+                className="select-base select-sm ledger-cat-select"
+                aria-label="กรองหมวดหมู่"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                <option value="">ทุกหมวดหมู่</option>
+                <option value="none">ไม่ระบุหมวด</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name} ({c.kind === 'income' ? 'รับ' : 'จ่าย'})</option>
                 ))}
               </select>
-            </label>
+            </div>
           </div>
 
           <div className="card-overflow">
@@ -445,7 +475,7 @@ export default function Ledger({
                       </strong>
                       {canWrite && (
                         <div className="row tx-actions">
-                          <span className="badge">อัตโนมัติ</span>
+                          <span className="badge ot-badge-allowance">อัตโนมัติ</span>
                         </div>
                       )}
                     </li>

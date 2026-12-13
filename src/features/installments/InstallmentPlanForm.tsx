@@ -366,17 +366,6 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
               </small>
             )}
           </div>
-
-          <div className="ot-preview-box">
-            <div>
-              <small className="text-muted">ยอดรายเดือน</small>
-              <strong>{parsedRecurringAmount !== null ? `฿${baht(parsedRecurringAmount)}` : '—'}</strong>
-            </div>
-            <div>
-              <small className="text-muted">รอบแรกที่เริ่มนับ</small>
-              <strong>{recurringFirstDuePreview ?? '—'}</strong>
-            </div>
-          </div>
         </>
       ) : (
         <>
@@ -532,51 +521,53 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
               ใส่ 0 สำหรับแผนใหม่; งวดย้อนหลังจะถูกมาร์คจ่ายแล้วโดยไม่สร้างรายจ่ายย้อนหลังในสมุดบัญชี
             </small>
           </label>
-
-          <div className="ot-preview-box">
-            <div>
-              <small className="text-muted">
-                {amountMode === 'per_month' ? 'ยอดรวมทั้งหมด' : 'ค่างวดต่อเดือน'}
-              </small>
-              <strong>
-                {preview
-                  ? amountMode === 'per_month'
-                    ? `฿${baht(parsedTotal!)}`
-                    : `฿${baht(preview.perMonth)}`
-                  : '—'}
-              </strong>
-            </div>
-            <div>
-              <small className="text-muted">
-                {showRemainingPreview
-                  ? `คงเหลือ (${parsedMonths - parsedInitialPaid} งวด)`
-                  : preview?.hasRemainderAdjustment
-                    ? 'งวดสุดท้าย (ปรับเศษสตางค์)'
-                    : 'จำนวนงวดทั้งหมด'}
-              </small>
-              <strong className={showRemainingPreview ? 'expense' : preview?.hasRemainderAdjustment ? 'income' : ''}>
-                {preview
-                  ? showRemainingPreview
-                    ? `฿${baht(remainingPreviewAmount)}`
-                    : preview.hasRemainderAdjustment
-                      ? `฿${baht(preview.lastMonth)}`
-                      : `${parsedMonths} งวด`
-                  : '—'}
-              </strong>
-            </div>
-          </div>
         </>
       )}
 
       {invalid && <p className="error-banner" role="alert">{invalid}</p>}
 
-      <button className="btn-primary full" disabled={busy}>
-        {busy
-          ? 'กำลังบันทึก…'
-          : mode === 'recurring'
-            ? 'เพิ่มรายการไม่มีกำหนด'
-            : 'สร้างแผนผ่อนชำระ'}
-      </button>
+      <div className="ot-form-footer">
+        <div className="ot-form-footer-summary" aria-live="polite">
+          {mode === 'recurring' ? (
+            <>
+              <strong>{parsedRecurringAmount !== null ? `฿${baht(parsedRecurringAmount)}` : '฿ —'}</strong>
+              <small className="text-muted">
+                {recurringFirstDuePreview ? `ต่อเดือน · เริ่ม ${recurringFirstDuePreview}` : 'กรอกยอดจ่ายต่อเดือน'}
+              </small>
+            </>
+          ) : (
+            <>
+              <strong className={showRemainingPreview ? 'expense' : ''}>
+                {preview
+                  ? showRemainingPreview
+                    ? `฿${baht(remainingPreviewAmount)}`
+                    : amountMode === 'per_month'
+                      ? `฿${baht(parsedTotal!)}`
+                      : `฿${baht(preview.perMonth)}`
+                  : '฿ —'}
+              </strong>
+              <small className="text-muted">
+                {preview
+                  ? showRemainingPreview
+                    ? `คงเหลือ ${parsedMonths - parsedInitialPaid} งวด · งวดละ ฿${baht(preview.perMonth)}`
+                    : amountMode === 'per_month'
+                      ? `ยอดรวม ${parsedMonths} งวด`
+                      : `ต่อเดือน · ${parsedMonths} งวด`
+                  : 'กรอกยอดและจำนวนงวด'}
+              </small>
+            </>
+          )}
+        </div>
+        <div className="ot-form-footer-actions">
+          <button type="submit" className="btn-primary" disabled={busy}>
+            {busy
+              ? 'กำลังบันทึก…'
+              : mode === 'recurring'
+                ? 'เพิ่มรายการประจำ'
+                : 'สร้างแผนผ่อน'}
+          </button>
+        </div>
+      </div>
     </form>
   )
 }

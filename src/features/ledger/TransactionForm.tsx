@@ -13,6 +13,8 @@ interface Props {
   onAddCategory: (name: string, kind: Kind) => Promise<Category | null>
 }
 
+const AMOUNT_PRESETS = ['50', '100', '200', '500', '1000'] as const
+
 /** parent ใส่ key={`${bookId}:${editing?.id ?? 'new'}`} เพื่อ reset state เมื่อสลับสมุดหรือรายการ */
 export default function TransactionForm({ categories, editing, onSave, onCancel, onAddCategory }: Props) {
   const [kind, setKind] = useState<Kind>(editing?.kind ?? 'expense')
@@ -22,6 +24,8 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
   const [note, setNote] = useState(editing?.note ?? '')
   const [invalid, setInvalid] = useState('')
   const [busy, setBusy] = useState(false)
+  const [addingCatOpen, setAddingCatOpen] = useState(false)
+  const [newCatName, setNewCatName] = useState('')
   const [addingCat, setAddingCat] = useState(false)
   const kindRef = useRef<Kind>(kind)
   kindRef.current = kind
@@ -48,21 +52,26 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
     }
   }
 
-  async function newCategory() {
+  async function submitNewCategory() {
     if (busy || addingCat) return
+    const name = newCatName.trim()
+    if (!name) return setInvalid('กรุณากรอกชื่อหมวดหมู่ใหม่')
     const requestedKind = kind
-    const name = window.prompt('ชื่อหมวดหมู่ใหม่')?.trim()
-    if (!name) return
+    setInvalid('')
     setAddingCat(true)
     try {
       const created = await onAddCategory(name, requestedKind)
       if (created && kindRef.current === requestedKind) {
         setCategoryId(created.id)
+        setNewCatName('')
+        setAddingCatOpen(false)
       }
     } finally {
       setAddingCat(false)
     }
   }
+
+  const kindCategories = categories.filter((c) => c.kind === kind)
 
   return (
     <form onSubmit={submit} className="card form">
@@ -79,7 +88,12 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
             data-kind={k}
             aria-pressed={kind === k}
             disabled={busy}
-            onClick={() => { setKind(k); setCategoryId('') }}
+            onClick={() => {
+              setKind(k)
+              setCategoryId('')
+              setAddingCatOpen(false)
+              setNewCatName('')
+            }}
           >
             {k === 'expense' ? 'รายจ่าย' : 'รายรับ'}
           </button>
@@ -101,6 +115,23 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
         </span>
       </label>
 
+      {!editing && (
+        <div className="preset-row tx-amount-presets" role="group" aria-label="เลือกจำนวนเงินด่วน">
+          {AMOUNT_PRESETS.map((v) => (
+            <button
+              type="button"
+              key={v}
+              className={`btn-chip ${amount === v ? 'active' : ''}`}
+              aria-pressed={amount === v}
+              disabled={busy}
+              onClick={() => setAmount(v)}
+            >
+              ฿{Number(v).toLocaleString('en-US')}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="form-row-2">
         <DatePickerField label="วันที่" value={date} onChange={setDate} disabled={busy} required />
 
@@ -113,16 +144,53 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
               disabled={busy}
             >
               <option value="">ไม่ระบุ</option>
-              {categories.filter((c) => c.kind === kind).map((c) => (
+              {kindCategories.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            <button type="button" className="btn-outline" disabled={busy || addingCat} onClick={newCategory}>
-              {addingCat ? '…' : '+ หมวด'}
+            <button
+              type="button"
+              className="btn-outline btn-sm"
+              disabled={busy || addingCat}
+              aria-expanded={addingCatOpen}
+              onClick={() => {
+                setAddingCatOpen((v) => !v)
+                setInvalid('')
+              }}
+            >
+              {addingCatOpen ? 'ปิด' : '+ หมวด'}
             </button>
           </span>
         </label>
       </div>
+
+      {addingCatOpen && (
+        <div className="tx-inline-cat">
+          <input
+            className="input-base"
+            aria-label={`ชื่อหมวด${kind === 'expense' ? 'รายจ่าย' : 'รายรับ'}ใหม่`}
+            value={newCatName}
+            onChange={(e) => setNewCatName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void submitNewCategory()
+              }
+            }}
+            placeholder={`เพิ่มหมวด${kind === 'expense' ? 'รายจ่าย' : 'รายรับ'}ใหม่…`}
+            maxLength={50}
+            disabled={addingCat}
+          />
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            disabled={addingCat || !newCatName.trim()}
+            onClick={() => void submitNewCategory()}
+          >
+            {addingCat ? 'กำลังเพิ่ม…' : 'เพิ่ม'}
+          </button>
+        </div>
+      )}
 
       <label>บันทึกเพิ่มเติม
         <input
@@ -139,7 +207,13 @@ export default function TransactionForm({ categories, editing, onSave, onCancel,
 
       <div className="row">
         <button className="btn-primary full" disabled={busy || addingCat}>
-          {busy ? 'กำลังบันทึก…' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ'}
+          {busy
+            ? 'กำลังบันทึก…'
+            : editing
+              ? 'บันทึกการแก้ไข'
+              : kind === 'expense'
+                ? 'เพิ่มรายจ่าย'
+                : 'เพิ่มรายรับ'}
         </button>
         {editing && (
           <button type="button" className="btn-outline" disabled={busy} onClick={onCancel}>ยกเลิก</button>
