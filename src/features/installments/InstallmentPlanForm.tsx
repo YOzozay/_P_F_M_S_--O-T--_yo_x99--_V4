@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { todayBangkok } from '../../lib/date'
 import {
   INSTALLMENT_MAX_MONTHS,
-  PAYMENT_CHANNEL_MAX_LEN,
   countInitialPaidMonthsBefore,
   normalizePaymentChannel,
   parseInterestRate,
@@ -11,10 +10,13 @@ import {
 } from '../../lib/installments'
 import { baht, parseAmount } from '../../lib/money'
 import { addMonthsYm, recurringDueDateForMonth } from '../../lib/recurring'
+import type { PaymentChannel } from '../../lib/types'
 import { DatePickerField, MonthPickerField } from '../layout/DateTimeFields'
+import PaymentChannelSelect from './PaymentChannelSelect'
 
 interface Props {
-  channelSuggestions: string[]
+  channels: PaymentChannel[]
+  onCreateChannel: (name: string) => Promise<PaymentChannel>
   onCreateInstallment: (input: {
     title: string
     total_amount: number
@@ -45,7 +47,8 @@ const FIXED_MONTH_PRESETS = ['6', '10', '12', '24', '36', '60', '84'] as const
 const VARIABLE_MONTH_PRESETS = ['12', '36', '60', '120', '240', '360'] as const
 
 export default function InstallmentPlanForm({
-  channelSuggestions,
+  channels,
+  onCreateChannel,
   onCreateInstallment,
   onCreateRecurring,
 }: Props) {
@@ -282,33 +285,15 @@ export default function InstallmentPlanForm({
         />
       </label>
 
-      <div className="inst-channel-field">
-        <label>ประเภท / บัตรที่ใช้ผ่อน (ไม่บังคับ)
-          <input
-            className="input-base"
-            value={paymentChannel}
-            onChange={(e) => setPaymentChannel(e.target.value)}
-            placeholder="เช่น บัตร 1, บัตร 2, หักบัญชี…"
-            maxLength={PAYMENT_CHANNEL_MAX_LEN}
-          />
-        </label>
-        <div className="preset-row" aria-label="เลือกประเภท/บัตรด่วน">
-          {channelSuggestions.slice(0, 6).map((ch) => {
-            const active = normalizePaymentChannel(paymentChannel) === ch
-            return (
-              <button
-                key={ch}
-                type="button"
-                className={`btn-chip ${active ? 'active' : ''}`}
-                aria-pressed={active}
-                onClick={() => setPaymentChannel(active ? '' : ch)}
-              >
-                {ch}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      <PaymentChannelSelect
+        label={mode === 'recurring' ? 'ประเภท / บัตรที่ใช้จ่าย (ไม่บังคับ)' : 'ประเภท / บัตรที่ใช้ผ่อน (ไม่บังคับ)'}
+        value={paymentChannel}
+        channels={channels}
+        disabled={busy}
+        showEmptyHint
+        onChange={setPaymentChannel}
+        onCreateChannel={onCreateChannel}
+      />
 
       {mode === 'recurring' ? (
         <>

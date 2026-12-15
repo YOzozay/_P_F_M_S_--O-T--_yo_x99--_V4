@@ -61,7 +61,7 @@ async function listAllTransactionsForBooks(bookIds: string[]): Promise<(Transact
 }
 
 export async function fetchFullBackup(userId: string, userEmail: string): Promise<FullBackupPayload> {
-  const [profile, books, otSettings, salaryHistory, otEntries, workDays, instData, recData] = await Promise.all([
+  const [profile, books, otSettings, salaryHistory, otEntries, workDays, instData, recData, paymentChannels] = await Promise.all([
     supabase.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
     sharingApi.listBooks(userId),
     otApi.getOtSettings(userId),
@@ -70,6 +70,7 @@ export async function fetchFullBackup(userId: string, userEmail: string): Promis
     otApi.listWorkDays(userId),
     instApi.listPlansWithPayments(userId),
     instApi.listRecurringWithSettlements(userId),
+    instApi.listPaymentChannels(userId),
   ])
 
   const profileRow = unwrap(profile) as { display_name: string | null } | null
@@ -99,6 +100,7 @@ export async function fetchFullBackup(userId: string, userEmail: string): Promis
     work_days: workDays,
     installment_plans: instData.plans,
     installment_payments: installmentPayments,
+    payment_channels: paymentChannels,
     recurring_obligations: recData.plans,
     recurring_settlements: recurringSettlements,
   }

@@ -5,10 +5,9 @@ import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import {
   CHANNEL_FILTER_NONE,
-  PAYMENT_CHANNEL_MAX_LEN,
-  buildChannelSuggestions,
   collectDuePayments,
   collectPaymentChannels,
+  countChannelUsage,
   isInstallmentPaid,
   matchesChannelFilter,
   normalizePaymentChannel,
@@ -30,6 +29,7 @@ import type {
   BookOption,
   InstallmentPayment,
   InstallmentPlan,
+  PaymentChannel,
   RecurringObligation,
   RecurringSettlement,
 } from '../../lib/types'
@@ -37,6 +37,8 @@ import AdjustInstallmentModal from './AdjustInstallmentModal'
 import * as api from './api'
 import EditRecurringModal from './EditRecurringModal'
 import InstallmentPlanForm from './InstallmentPlanForm'
+import ManageChannelsModal from './ManageChannelsModal'
+import PaymentChannelSelect from './PaymentChannelSelect'
 import PayInstallmentModal, { type PayModalTarget } from './PayInstallmentModal'
 
 type PlanFilter = 'active' | 'completed' | 'all'
@@ -52,9 +54,11 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [paymentsByPlan, setPaymentsByPlan] = useState<Record<string, InstallmentPayment[]>>({})
   const [recurringPlans, setRecurringPlans] = useState<RecurringObligation[]>([])
   const [settlementsByPlan, setSettlementsByPlan] = useState<Record<string, RecurringSettlement[]>>({})
+  const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>([])
   const [books, setBooks] = useState<BookOption[]>([])
   const [filter, setFilter] = useState<PlanFilter>('active')
   const [channelFilter, setChannelFilter] = useState<string>('all')
+  const [manageChannelsOpen, setManageChannelsOpen] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [expandedRecurring, setExpandedRecurring] = useState<Record<string, boolean>>({})
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -80,9 +84,10 @@ export default function InstallmentsPage({ user }: { user: User }) {
     const mine = ++request.current
     setLoading(true)
     try {
-      const [{ plans: pRows, paymentsByPlan: map }, recData, editableBooks] = await Promise.all([
+      const [{ plans: pRows, paymentsByPlan: map }, recData, channelRows, editableBooks] = await Promise.all([
         api.listPlansWithPayments(user.id),
         api.listRecurringWithSettlements(user.id),
+        api.listPaymentChannels(user.id),
         api.listEditableBooks(user.id),
       ])
       if (mine === request.current) {
@@ -90,6 +95,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
         setPaymentsByPlan(map)
         setRecurringPlans(recData.plans)
         setSettlementsByPlan(recData.settlementsByPlan)
+        setPaymentChannels(channelRows)
         setBooks(editableBooks)
         setError('')
       }
@@ -105,6 +111,37 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const latestReload = useRef(reload)
   latestReload.current = reload
   useEffect(() => { void reload() }, [reload])
+
+  async function handleCreateChannel(name: string): Promise<PaymentChannel> {
+    const created = await api.createPaymentChannel(user.id, name)
+    setPaymentChannels((prev) =>
+      [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'th', { numeric: true })),
+    )
+    setError('')
+    setNotice(`เพิ่มบัตร "${created.name}" แล้ว`)
+    return created
+  }
+
+  async function handleRenameChannel(id: string, newName: string): Promise<void> {
+    const existing = paymentChannels.find((c) => c.id === id)
+    const renamed = await api.renamePaymentChannel(id, newName)
+    if (existing && channelFilter.toLowerCase() === existing.name.toLowerCase()) {
+      setChannelFilter(renamed)
+    }
+    setError('')
+    setNotice(`เปลี่ยนชื่อบัตรเป็น "${renamed}" แล้ว`)
+    await latestReload.current()
+  }
+
+  async function handleDeleteChannel(channel: PaymentChannel): Promise<void> {
+    await api.deletePaymentChannel(channel.id)
+    if (channelFilter.toLowerCase() === channel.name.toLowerCase()) {
+      setChannelFilter('all')
+    }
+    setError('')
+    setNotice(`ลบบัตร "${channel.name}" แล้ว`)
+    await latestReload.current()
+  }
 
   async function handleCreateInstallment(input: {
     title: string
@@ -466,12 +503,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
     })),
   ].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
 
-  const existingChannels = collectPaymentChannels(plans, recurringPlans)
-  const channelSuggestions = buildChannelSuggestions(existingChannels)
+  const allChannels = collectPaymentChannels(plans, recurringPlans, paymentChannels)
+  const totalChannelUsage = countChannelUsage(plans, recurringPlans)
   const effectiveChannelFilter =
     channelFilter === 'all' ||
     channelFilter === CHANNEL_FILTER_NONE ||
-    existingChannels.includes(channelFilter)
+    allChannels.some((ch) => ch.toLowerCase() === channelFilter.toLowerCase())
       ? channelFilter
       : 'all'
 
@@ -487,18 +524,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
     return true
   })
 
-  const channelCounts = new Map<string, number>()
-  let untaggedCount = 0
-  for (const s of statusSummaries) {
-    const ch = normalizePaymentChannel(s.plan.payment_channel)
-    if (ch) channelCounts.set(ch, (channelCounts.get(ch) ?? 0) + 1)
-    else untaggedCount++
-  }
-  for (const s of statusRecurring) {
-    const ch = normalizePaymentChannel(s.plan.payment_channel)
-    if (ch) channelCounts.set(ch, (channelCounts.get(ch) ?? 0) + 1)
-    else untaggedCount++
-  }
+  const statusUsage = countChannelUsage(
+    statusSummaries.map((s) => s.plan),
+    statusRecurring.map((s) => s.plan),
+  )
+  const channelCounts = statusUsage.counts
+  const untaggedCount = statusUsage.untagged
 
   const filteredSummaries = statusSummaries.filter((s) =>
     matchesChannelFilter(s.plan.payment_channel, effectiveChannelFilter),
@@ -579,7 +610,8 @@ export default function InstallmentsPage({ user }: { user: User }) {
       <section className="ledger-grid">
         <div className={`ledger-form-col ot-form-col inst-form-col ${showFormOnMobile ? 'is-mobile-open' : ''}`}>
           <InstallmentPlanForm
-            channelSuggestions={channelSuggestions}
+            channels={paymentChannels}
+            onCreateChannel={handleCreateChannel}
             onCreateInstallment={handleCreateInstallment}
             onCreateRecurring={handleCreateRecurring}
           />
@@ -632,32 +664,42 @@ export default function InstallmentsPage({ user }: { user: User }) {
 
           <div className="ledger-list-header">
             <h2>รายการผ่อน &amp; จ่ายประจำ ({filteredSummaries.length + filteredRecurring.length})</h2>
-            <div className="preset-row">
+            <div className="inst-list-controls">
+              <div className="preset-row">
+                <button
+                  type="button"
+                  className={`btn-chip ${filter === 'active' ? 'active' : ''}`}
+                  onClick={() => setFilter('active')}
+                >
+                  กำลังใช้งาน ({totalActiveAll})
+                </button>
+                <button
+                  type="button"
+                  className={`btn-chip ${filter === 'completed' ? 'active' : ''}`}
+                  onClick={() => setFilter('completed')}
+                >
+                  ครบ / ปิดแล้ว ({totalClosedAll})
+                </button>
+                <button
+                  type="button"
+                  className={`btn-chip ${filter === 'all' ? 'active' : ''}`}
+                  onClick={() => setFilter('all')}
+                >
+                  ทั้งหมด ({totalItemsAll})
+                </button>
+              </div>
               <button
                 type="button"
-                className={`btn-chip ${filter === 'active' ? 'active' : ''}`}
-                onClick={() => setFilter('active')}
+                className="btn-outline btn-sm inst-manage-btn"
+                onClick={() => setManageChannelsOpen(true)}
               >
-                กำลังใช้งาน ({totalActiveAll})
-              </button>
-              <button
-                type="button"
-                className={`btn-chip ${filter === 'completed' ? 'active' : ''}`}
-                onClick={() => setFilter('completed')}
-              >
-                ครบ / ปิดแล้ว ({totalClosedAll})
-              </button>
-              <button
-                type="button"
-                className={`btn-chip ${filter === 'all' ? 'active' : ''}`}
-                onClick={() => setFilter('all')}
-              >
-                ทั้งหมด ({totalItemsAll})
+                <CreditCard size={14} strokeWidth={2} aria-hidden="true" />
+                <span>จัดการบัตร{paymentChannels.length > 0 ? ` (${paymentChannels.length})` : ''}</span>
               </button>
             </div>
           </div>
 
-          {existingChannels.length > 0 && (
+          {allChannels.length > 0 && (
             <div className="inst-channel-filter-row" role="group" aria-label="กรองตามประเภทหรือบัตรที่ใช้ผ่อน">
               <button
                 type="button"
@@ -667,18 +709,21 @@ export default function InstallmentsPage({ user }: { user: User }) {
               >
                 ทุกประเภท ({statusSummaries.length + statusRecurring.length})
               </button>
-              {existingChannels.map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  className={`btn-chip inst-channel-chip ${effectiveChannelFilter === ch ? 'active' : ''}`}
-                  aria-pressed={effectiveChannelFilter === ch}
-                  onClick={() => setChannelFilter(ch)}
-                >
-                  <CreditCard size={12} strokeWidth={2} aria-hidden="true" />
-                  <span>{ch} ({channelCounts.get(ch) ?? 0})</span>
-                </button>
-              ))}
+              {allChannels.map((ch) => {
+                const isSelected = effectiveChannelFilter.toLowerCase() === ch.toLowerCase()
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    className={`btn-chip inst-channel-chip ${isSelected ? 'active' : ''}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setChannelFilter(ch)}
+                  >
+                    <CreditCard size={12} strokeWidth={2} aria-hidden="true" />
+                    <span>{ch} ({channelCounts.get(ch.toLowerCase()) ?? 0})</span>
+                  </button>
+                )
+              })}
               {untaggedCount > 0 && (
                 <button
                   type="button"
@@ -985,31 +1030,14 @@ export default function InstallmentsPage({ user }: { user: User }) {
                                 onChange={(e) => setRenameText(e.target.value)}
                                 maxLength={120}
                               />
-                              <input
-                                className="input-base"
-                                aria-label="ประเภทหรือบัตรที่ใช้ผ่อน"
-                                placeholder="ประเภท/บัตร เช่น บัตร 1"
+                              <PaymentChannelSelect
+                                ariaLabel="ประเภทหรือบัตรที่ใช้ผ่อน"
                                 value={renameChannel}
+                                channels={paymentChannels}
                                 disabled={renamingBusy}
-                                onChange={(e) => setRenameChannel(e.target.value)}
-                                maxLength={PAYMENT_CHANNEL_MAX_LEN}
+                                onChange={setRenameChannel}
+                                onCreateChannel={handleCreateChannel}
                               />
-                            </div>
-                            <div className="preset-row">
-                              {channelSuggestions.slice(0, 6).map((ch) => {
-                                const active = normalizePaymentChannel(renameChannel) === ch
-                                return (
-                                  <button
-                                    key={ch}
-                                    type="button"
-                                    className={`btn-chip ${active ? 'active' : ''}`}
-                                    disabled={renamingBusy}
-                                    onClick={() => setRenameChannel(active ? '' : ch)}
-                                  >
-                                    {ch}
-                                  </button>
-                                )
-                              })}
                             </div>
                             <div className="row">
                               <button
@@ -1247,9 +1275,21 @@ export default function InstallmentsPage({ user }: { user: User }) {
       {editRecurringTarget && (
         <EditRecurringModal
           plan={editRecurringTarget}
-          channelSuggestions={channelSuggestions}
+          channels={paymentChannels}
+          onCreateChannel={handleCreateChannel}
           onClose={() => setEditRecurringTarget(null)}
           onSave={handleEditRecurringSave}
+        />
+      )}
+
+      {manageChannelsOpen && (
+        <ManageChannelsModal
+          channels={paymentChannels}
+          usageByKey={totalChannelUsage.counts}
+          onClose={() => setManageChannelsOpen(false)}
+          onCreate={handleCreateChannel}
+          onRename={handleRenameChannel}
+          onDelete={handleDeleteChannel}
         />
       )}
     </div>

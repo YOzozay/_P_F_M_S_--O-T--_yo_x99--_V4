@@ -2142,6 +2142,126 @@ a:focus-visible {
   gap: 6px;
 }
 
+.channel-inline-err {
+  color: var(--color-danger);
+  font-size: 0.8rem;
+}
+
+.inst-list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inst-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.channel-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.channel-manage-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border-radius: 0.75rem;
+  border: 1px dashed var(--color-border);
+  background-color: var(--color-bg-well);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.channel-manage-empty strong {
+  color: var(--color-text-primary);
+  font-size: 0.9rem;
+}
+
+.channel-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.channel-modal-head-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.channel-modal-head-text h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.channel-manage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: min(320px, 46dvh);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.channel-manage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 9px 12px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-well);
+}
+.channel-manage-row > .row {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.channel-manage-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 170px;
+}
+
+.channel-row-icon {
+  color: var(--tag-purple-fg);
+  flex-shrink: 0;
+}
+
+.channel-manage-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+}
+.channel-rename-form .input-base {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
 .inst-channel-filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -2194,6 +2314,7 @@ a:focus-visible {
 .plan-edit-inputs {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 8px;
 }
 @media (min-width: 640px) {

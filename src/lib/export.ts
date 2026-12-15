@@ -6,6 +6,7 @@ import type {
   InstallmentPlan,
   OtEntry,
   OtSettings,
+  PaymentChannel,
   RecurringObligation,
   RecurringSettlement,
   SalaryHistoryItem,
@@ -48,6 +49,7 @@ export interface FullBackupPayload {
   work_days: WorkDay[]
   installment_plans: InstallmentPlan[]
   installment_payments: InstallmentPayment[]
+  payment_channels?: PaymentChannel[]
   recurring_obligations?: RecurringObligation[]
   recurring_settlements?: RecurringSettlement[]
 }

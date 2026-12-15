@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CHANNEL_FILTER_NONE,
-  buildChannelSuggestions,
   collectDuePayments,
   collectPaymentChannels,
   computePaymentDueDate,
+  countChannelUsage,
   countInitialPaidMonthsBefore,
   countUnpaidInRange,
   diffYmdDays,
@@ -253,14 +253,20 @@ test('ประเภท/บัตรที่ใช้ผ่อน: ทำค�
       { payment_channel: null },
     ],
     [{ payment_channel: 'บัตร 1' }, { payment_channel: 'หักบัญชี' }],
+    [{ name: 'KTC Platinum' }, { name: 'บัตร 1' }],
   )
-  assert.deepEqual(channels, ['บัตร 1', 'บัตร 2', 'บัตร 10', 'หักบัญชี'])
+  assert.deepEqual(channels, ['บัตร 1', 'บัตร 2', 'บัตร 10', 'หักบัญชี', 'KTC Platinum'])
 
-  const suggestions = buildChannelSuggestions(['บัตร KTC'])
-  assert.deepEqual(suggestions, ['บัตร KTC', 'บัตร 1', 'บัตร 2', 'หักบัญชี'])
+  const usage = countChannelUsage(
+    [{ payment_channel: 'KTC Platinum' }, { payment_channel: null }],
+    [{ payment_channel: 'ktc platinum' }, { payment_channel: 'บัตร 1' }],
+  )
+  assert.equal(usage.counts.get('ktc platinum'), 2)
+  assert.equal(usage.counts.get('บัตร 1'), 1)
+  assert.equal(usage.untagged, 1)
 
   assert.equal(matchesChannelFilter('บัตร 1', 'all'), true)
-  assert.equal(matchesChannelFilter('บัตร 1', 'บัตร 1'), true)
+  assert.equal(matchesChannelFilter('KTC', 'ktc'), true)
   assert.equal(matchesChannelFilter('บัตร 2', 'บัตร 1'), false)
   assert.equal(matchesChannelFilter(null, CHANNEL_FILTER_NONE), true)
   assert.equal(matchesChannelFilter('บัตร 1', CHANNEL_FILTER_NONE), false)

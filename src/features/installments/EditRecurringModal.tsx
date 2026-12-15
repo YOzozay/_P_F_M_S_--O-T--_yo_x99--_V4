@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  PAYMENT_CHANNEL_MAX_LEN,
   normalizePaymentChannel,
   parseInterestRate,
   parseNonNegativeAmount,
 } from '../../lib/installments'
 import { parseAmount } from '../../lib/money'
-import type { RecurringObligation } from '../../lib/types'
+import type { PaymentChannel, RecurringObligation } from '../../lib/types'
 import { MonthPickerField } from '../layout/DateTimeFields'
+import PaymentChannelSelect from './PaymentChannelSelect'
 
 interface Props {
   plan: RecurringObligation
-  channelSuggestions: string[]
+  channels: PaymentChannel[]
+  onCreateChannel: (name: string) => Promise<PaymentChannel>
   onClose: () => void
   onSave: (
     id: string,
@@ -29,7 +30,13 @@ interface Props {
   ) => Promise<void>
 }
 
-export default function EditRecurringModal({ plan, channelSuggestions, onClose, onSave }: Props) {
+export default function EditRecurringModal({
+  plan,
+  channels,
+  onCreateChannel,
+  onClose,
+  onSave,
+}: Props) {
   const [title, setTitle] = useState(plan.title)
   const [paymentChannel, setPaymentChannel] = useState(plan.payment_channel ?? '')
   const [amountText, setAmountText] = useState(String(Number(plan.monthly_amount)))
@@ -151,35 +158,14 @@ export default function EditRecurringModal({ plan, channelSuggestions, onClose, 
             />
           </label>
 
-          <div className="inst-channel-field">
-            <label>ประเภท / บัตรที่ใช้จ่าย (ไม่บังคับ)
-              <input
-                className="input-base"
-                value={paymentChannel}
-                disabled={busy}
-                onChange={(e) => setPaymentChannel(e.target.value)}
-                placeholder="เช่น บัตร 1, บัตร 2, หักบัญชี…"
-                maxLength={PAYMENT_CHANNEL_MAX_LEN}
-              />
-            </label>
-            <div className="preset-row">
-              {channelSuggestions.slice(0, 6).map((ch) => {
-                const active = normalizePaymentChannel(paymentChannel) === ch
-                return (
-                  <button
-                    key={ch}
-                    type="button"
-                    className={`btn-chip ${active ? 'active' : ''}`}
-                    disabled={busy}
-                    aria-pressed={active}
-                    onClick={() => setPaymentChannel(active ? '' : ch)}
-                  >
-                    {ch}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          <PaymentChannelSelect
+            label="ประเภท / บัตรที่ใช้จ่าย (ไม่บังคับ)"
+            value={paymentChannel}
+            channels={channels}
+            disabled={busy}
+            onChange={setPaymentChannel}
+            onCreateChannel={onCreateChannel}
+          />
 
           <label>ยอดจ่ายต่อเดือนปัจจุบัน (บาท)
             <input

@@ -263,7 +263,6 @@ export function summarizeAllPlans(
 }
 
 export const PAYMENT_CHANNEL_MAX_LEN = 60
-export const DEFAULT_PAYMENT_CHANNELS = ['บัตร 1', 'บัตร 2', 'หักบัญชี'] as const
 export const CHANNEL_FILTER_NONE = '__none__'
 
 /** ทำความสะอาดชื่อประเภท/บัตรที่ใช้ผ่อน (คืน null หากว่าง) */
@@ -274,41 +273,44 @@ export function normalizePaymentChannel(raw: string | null | undefined): string 
   return clean.slice(0, PAYMENT_CHANNEL_MAX_LEN)
 }
 
-/** รวบรวมรายชื่อประเภท/บัตรทั้งหมดที่ถูกใช้อยู่ (ไม่ซ้ำ, เรียงตามตัวอักษรไทย/เลข) */
+/** รวบรวมรายชื่อประเภท/บัตรทั้งหมด (รวมที่ผู้ใช้บันทึกไว้เองและที่ผูกในรายการ, ไม่ซ้ำ, เรียงตามตัวอักษรไทย/เลข) */
 export function collectPaymentChannels(
   plans: Pick<InstallmentPlan, 'payment_channel'>[],
   recurringPlans: { payment_channel?: string | null }[],
+  savedChannels: { name: string }[] = [],
 ): string[] {
-  const seen = new Set<string>()
-  for (const p of plans) {
-    const ch = normalizePaymentChannel(p.payment_channel)
-    if (ch) seen.add(ch)
+  const byKey = new Map<string, string>()
+  const add = (raw: string | null | undefined) => {
+    const clean = normalizePaymentChannel(raw)
+    if (!clean) return
+    const key = clean.toLowerCase()
+    if (!byKey.has(key)) byKey.set(key, clean)
   }
-  for (const r of recurringPlans) {
-    const ch = normalizePaymentChannel(r.payment_channel)
-    if (ch) seen.add(ch)
-  }
-  return Array.from(seen).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }))
+  for (const c of savedChannels) add(c.name)
+  for (const p of plans) add(p.payment_channel)
+  for (const r of recurringPlans) add(r.payment_channel)
+  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }))
 }
 
-/** รวมรายชื่อบัตรที่เคยใช้เข้ากับค่าแนะนำเริ่มต้น (เช่น บัตร 1, บัตร 2, หักบัญชี) */
-export function buildChannelSuggestions(existing: string[]): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const ch of existing) {
-    const clean = normalizePaymentChannel(ch)
-    if (clean && !seen.has(clean)) {
-      seen.add(clean)
-      out.push(clean)
+/** นับจำนวนรายการ (แผนผ่อน + บิลประจำ) ที่ผูกกับแต่ละบัตร (key เป็นตัวพิมพ์เล็ก) */
+export function countChannelUsage(
+  plans: Pick<InstallmentPlan, 'payment_channel'>[],
+  recurringPlans: { payment_channel?: string | null }[],
+): { counts: Map<string, number>; untagged: number } {
+  const counts = new Map<string, number>()
+  let untagged = 0
+  const bump = (raw: string | null | undefined) => {
+    const clean = normalizePaymentChannel(raw)
+    if (!clean) {
+      untagged++
+      return
     }
+    const key = clean.toLowerCase()
+    counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  for (const def of DEFAULT_PAYMENT_CHANNELS) {
-    if (!seen.has(def)) {
-      seen.add(def)
-      out.push(def)
-    }
-  }
-  return out
+  for (const p of plans) bump(p.payment_channel)
+  for (const r of recurringPlans) bump(r.payment_channel)
+  return { counts, untagged }
 }
 
 export function matchesChannelFilter(
@@ -318,7 +320,9 @@ export function matchesChannelFilter(
   if (filter === 'all') return true
   const clean = normalizePaymentChannel(channel)
   if (filter === CHANNEL_FILTER_NONE) return clean === null
-  return clean === filter
+  const target = normalizePaymentChannel(filter)
+  if (!clean || !target) return false
+  return clean.toLowerCase() === target.toLowerCase()
 }
 
 export interface ChannelFilterSummary {

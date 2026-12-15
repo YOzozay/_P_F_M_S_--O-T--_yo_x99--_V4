@@ -95,6 +95,12 @@ export interface BookInvite {
   expires_at: string
 }
 
+export interface PaymentChannel {
+  id: string
+  user_id: string
+  name: string
+}
+
 export interface InstallmentPlan {
   id: string
   user_id: string

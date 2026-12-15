@@ -5,10 +5,12 @@ import type {
   BookRole,
   InstallmentPayment,
   InstallmentPlan,
+  PaymentChannel,
   RecurringObligation,
   RecurringSettlement,
 } from '../../lib/types'
 
+const CHANNEL_COLS = 'id,user_id,name'
 const PLAN_COLS =
   'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula,payment_channel'
 const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id,paid_on'
@@ -48,6 +50,60 @@ export async function listEditableBooks(userId: string): Promise<BookOption[]> {
       return a.createdAt.localeCompare(b.createdAt)
     })
     .map(({ id, name, role }) => ({ id, name, role }))
+}
+
+export async function listPaymentChannels(userId: string): Promise<PaymentChannel[]> {
+  const rows = unwrap(
+    await supabase
+      .from('payment_channels')
+      .select(CHANNEL_COLS)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true })
+      .order('id'),
+  ) as PaymentChannel[]
+
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'th', { numeric: true }))
+}
+
+export async function createPaymentChannel(userId: string, rawName: string): Promise<PaymentChannel> {
+  const clean = normalizePaymentChannel(rawName)
+  if (!clean) throw new Error('กรุณากรอกชื่อบัตรหรือประเภทการผ่อน')
+
+  const { data, error } = await supabase
+    .from('payment_channels')
+    .insert({ user_id: userId, name: clean })
+    .select(CHANNEL_COLS)
+    .single()
+
+  if (error) {
+    if (error.code === '23505' || /duplicate key|unique/i.test(error.message)) {
+      throw new Error(`มี "${clean}" อยู่ในรายการบัตรแล้ว`)
+    }
+    throw new Error(error.message)
+  }
+  return data as PaymentChannel
+}
+
+export async function renamePaymentChannel(id: string, rawNewName: string): Promise<string> {
+  const clean = normalizePaymentChannel(rawNewName)
+  if (!clean) throw new Error('กรุณากรอกชื่อบัตรหรือประเภทการผ่อน')
+
+  const { data, error } = await supabase.rpc('rename_payment_channel', {
+    p_id: id,
+    p_new_name: clean,
+  })
+  if (error) {
+    if (error.code === '23505' || /duplicate key|unique/i.test(error.message)) {
+      throw new Error(`มี "${clean}" อยู่ในรายการบัตรแล้ว`)
+    }
+    throw new Error(error.message)
+  }
+  return String(data ?? clean)
+}
+
+export async function deletePaymentChannel(id: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_payment_channel', { p_id: id })
+  if (error) throw new Error(error.message)
 }
 
 export async function listPlansWithPayments(userId: string): Promise<{
