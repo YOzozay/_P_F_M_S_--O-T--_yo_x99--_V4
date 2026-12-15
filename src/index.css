@@ -2129,6 +2129,78 @@ a:focus-visible {
   background-color: var(--tag-amber-bg);
   color: var(--tag-amber-fg);
 }
+.badge.inst-badge-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--tag-purple-bg);
+  color: var(--tag-purple-fg);
+}
+
+.inst-channel-field {
+  display: grid;
+  gap: 6px;
+}
+
+.inst-channel-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: -4px;
+}
+
+.inst-channel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.inst-channel-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 9px 14px;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-surface);
+  font-size: 0.84rem;
+}
+.inst-channel-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-primary);
+}
+.inst-channel-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  color: var(--color-text-secondary);
+}
+.inst-channel-summary-metrics strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-edit-form {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.plan-edit-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@media (min-width: 640px) {
+  .plan-edit-inputs {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
 
 .inst-section-label {
   margin: 4px 2px 0;

@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { parseInterestRate, parseNonNegativeAmount } from '../../lib/installments'
+import {
+  PAYMENT_CHANNEL_MAX_LEN,
+  normalizePaymentChannel,
+  parseInterestRate,
+  parseNonNegativeAmount,
+} from '../../lib/installments'
 import { parseAmount } from '../../lib/money'
 import type { RecurringObligation } from '../../lib/types'
 import { MonthPickerField } from '../layout/DateTimeFields'
 
 interface Props {
   plan: RecurringObligation
+  channelSuggestions: string[]
   onClose: () => void
   onSave: (
     id: string,
@@ -17,13 +23,15 @@ interface Props {
       principal_remaining: number | null
       mrr_rate: number | null
       rate_formula: string | null
+      payment_channel: string | null
       is_active: boolean
     },
   ) => Promise<void>
 }
 
-export default function EditRecurringModal({ plan, onClose, onSave }: Props) {
+export default function EditRecurringModal({ plan, channelSuggestions, onClose, onSave }: Props) {
   const [title, setTitle] = useState(plan.title)
+  const [paymentChannel, setPaymentChannel] = useState(plan.payment_channel ?? '')
   const [amountText, setAmountText] = useState(String(Number(plan.monthly_amount)))
   const [dueDayText, setDueDayText] = useState(String(plan.due_day))
   const [startMonth, setStartMonth] = useState(plan.start_month)
@@ -98,6 +106,7 @@ export default function EditRecurringModal({ plan, onClose, onSave }: Props) {
         principal_remaining: parsedPrincipal,
         mrr_rate: parsedMrr,
         rate_formula: formulaText.trim() || null,
+        payment_channel: normalizePaymentChannel(paymentChannel),
         is_active: isActive,
       })
     } catch (error) {
@@ -141,6 +150,36 @@ export default function EditRecurringModal({ plan, onClose, onSave }: Props) {
               required
             />
           </label>
+
+          <div className="inst-channel-field">
+            <label>ประเภท / บัตรที่ใช้จ่าย (ไม่บังคับ)
+              <input
+                className="input-base"
+                value={paymentChannel}
+                disabled={busy}
+                onChange={(e) => setPaymentChannel(e.target.value)}
+                placeholder="เช่น บัตร 1, บัตร 2, หักบัญชี…"
+                maxLength={PAYMENT_CHANNEL_MAX_LEN}
+              />
+            </label>
+            <div className="preset-row">
+              {channelSuggestions.slice(0, 6).map((ch) => {
+                const active = normalizePaymentChannel(paymentChannel) === ch
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    className={`btn-chip ${active ? 'active' : ''}`}
+                    disabled={busy}
+                    aria-pressed={active}
+                    onClick={() => setPaymentChannel(active ? '' : ch)}
+                  >
+                    {ch}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
 
           <label>ยอดจ่ายต่อเดือนปัจจุบัน (บาท)
             <input

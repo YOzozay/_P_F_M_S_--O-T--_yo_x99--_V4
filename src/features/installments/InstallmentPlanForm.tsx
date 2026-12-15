@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { todayBangkok } from '../../lib/date'
 import {
   INSTALLMENT_MAX_MONTHS,
+  PAYMENT_CHANNEL_MAX_LEN,
   countInitialPaidMonthsBefore,
+  normalizePaymentChannel,
   parseInterestRate,
   parseNonNegativeAmount,
   previewInstallmentSchedule,
@@ -12,6 +14,7 @@ import { addMonthsYm, recurringDueDateForMonth } from '../../lib/recurring'
 import { DatePickerField, MonthPickerField } from '../layout/DateTimeFields'
 
 interface Props {
+  channelSuggestions: string[]
   onCreateInstallment: (input: {
     title: string
     total_amount: number
@@ -22,6 +25,7 @@ interface Props {
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel: string | null
   }) => Promise<boolean>
   onCreateRecurring: (input: {
     title: string
@@ -31,6 +35,7 @@ interface Props {
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel: string | null
   }) => Promise<boolean>
 }
 
@@ -39,13 +44,18 @@ type AmountMode = 'total' | 'per_month'
 const FIXED_MONTH_PRESETS = ['6', '10', '12', '24', '36', '60', '84'] as const
 const VARIABLE_MONTH_PRESETS = ['12', '36', '60', '120', '240', '360'] as const
 
-export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecurring }: Props) {
+export default function InstallmentPlanForm({
+  channelSuggestions,
+  onCreateInstallment,
+  onCreateRecurring,
+}: Props) {
   const today = todayBangkok()
   const currentMonth = today.slice(0, 7)
   const nextMonth = addMonthsYm(currentMonth, 1)
 
   const [mode, setMode] = useState<PlanMode>('installment')
   const [title, setTitle] = useState('')
+  const [paymentChannel, setPaymentChannel] = useState('')
   const [isVariable, setIsVariable] = useState(false)
   const [amountMode, setAmountMode] = useState<AmountMode>('total')
   const [totalText, setTotalText] = useState('')
@@ -156,9 +166,11 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
           principal_remaining: parsedPrincipal,
           mrr_rate: parsedMrr,
           rate_formula: cleanFormula,
+          payment_channel: normalizePaymentChannel(paymentChannel),
         })
         if (ok) {
           setTitle('')
+          setPaymentChannel('')
           setRecurringAmountText('')
           setTrackHouseMeta(false)
           setPrincipalText('')
@@ -201,9 +213,11 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
         principal_remaining: parsedPrincipal,
         mrr_rate: parsedMrr,
         rate_formula: cleanFormula,
+        payment_channel: normalizePaymentChannel(paymentChannel),
       })
       if (ok) {
         setTitle('')
+        setPaymentChannel('')
         setTotalText('')
         setPerMonthText('')
         setMonthsText(isVariable ? '360' : '12')
@@ -267,6 +281,34 @@ export default function InstallmentPlanForm({ onCreateInstallment, onCreateRecur
           required
         />
       </label>
+
+      <div className="inst-channel-field">
+        <label>ประเภท / บัตรที่ใช้ผ่อน (ไม่บังคับ)
+          <input
+            className="input-base"
+            value={paymentChannel}
+            onChange={(e) => setPaymentChannel(e.target.value)}
+            placeholder="เช่น บัตร 1, บัตร 2, หักบัญชี…"
+            maxLength={PAYMENT_CHANNEL_MAX_LEN}
+          />
+        </label>
+        <div className="preset-row" aria-label="เลือกประเภท/บัตรด่วน">
+          {channelSuggestions.slice(0, 6).map((ch) => {
+            const active = normalizePaymentChannel(paymentChannel) === ch
+            return (
+              <button
+                key={ch}
+                type="button"
+                className={`btn-chip ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setPaymentChannel(active ? '' : ch)}
+              >
+                {ch}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
       {mode === 'recurring' ? (
         <>

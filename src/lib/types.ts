@@ -107,6 +107,7 @@ export interface InstallmentPlan {
   principal_remaining?: number | null
   mrr_rate?: number | null
   rate_formula?: string | null
+  payment_channel?: string | null
 }
 
 export interface InstallmentPayment {
@@ -129,6 +130,7 @@ export interface RecurringObligation {
   principal_remaining: number | null
   mrr_rate: number | null
   rate_formula: string | null
+  payment_channel?: string | null
   is_active: boolean
 }
 

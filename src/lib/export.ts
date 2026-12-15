@@ -81,13 +81,14 @@ export function installmentsToCsv(
   plans: InstallmentPlan[],
   paymentsByPlan: Record<string, InstallmentPayment[]>,
 ): string {
-  const header = ['รายการผ่อน', 'งวดที่', 'จำนวนงวดทั้งหมด', 'วันครบกำหนด', 'ค่างวด(บาท)', 'สถานะ']
+  const header = ['รายการผ่อน', 'ประเภท/บัตร', 'งวดที่', 'จำนวนงวดทั้งหมด', 'วันครบกำหนด', 'ค่างวด(บาท)', 'สถานะ']
   const body: (string | number | null)[][] = []
   for (const plan of plans) {
     const payments = [...(paymentsByPlan[plan.id] ?? [])].sort((a, b) => a.seq - b.seq)
     for (const p of payments) {
       body.push([
         plan.title,
+        plan.payment_channel ?? '',
         p.seq,
         plan.months,
         p.due_date,
@@ -105,6 +106,7 @@ export function recurringToCsv(
 ): string {
   const header = [
     'รายการประจำ',
+    'ประเภท/บัตร',
     'สถานะรายการ',
     'ทุกวันที่',
     'เริ่มนับเดือน',
@@ -122,6 +124,7 @@ export function recurringToCsv(
     const statusText = plan.is_active ? 'เปิดใช้งาน' : 'ปิดรายการ'
     const baseCols: (string | number | null)[] = [
       plan.title,
+      plan.payment_channel ?? '',
       statusText,
       plan.due_day,
       plan.start_month,

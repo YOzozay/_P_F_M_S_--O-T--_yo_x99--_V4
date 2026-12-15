@@ -1,16 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  CHANNEL_FILTER_NONE,
+  buildChannelSuggestions,
   collectDuePayments,
+  collectPaymentChannels,
   computePaymentDueDate,
   countInitialPaidMonthsBefore,
   countUnpaidInRange,
   diffYmdDays,
   isInstallmentPaid,
+  matchesChannelFilter,
+  normalizePaymentChannel,
   parseInterestRate,
   parseNonNegativeAmount,
   previewInstallmentSchedule,
   summarizeAllPlans,
+  summarizeChannelSelection,
   summarizePlan,
 } from './installments.ts'
 import type { InstallmentPayment, InstallmentPlan } from './types.ts'
@@ -232,4 +238,58 @@ test('แผนค่างวดบ้านแบบปรับตาม MRR 
   const all = summarizeAllPlans([sHouse, sCar], '2026-12-08', 7)
   assert.equal(all.principalOverrideCount, 1)
   assert.equal(all.totalRemainingAmount, 2874440)
+})
+
+test('ประเภท/บัตรที่ใช้ผ่อน: ทำความสะอาด รวบรวม กรอง และสรุปยอดต่อบัตรได้ถูกต้อง', () => {
+  assert.equal(normalizePaymentChannel('  บัตร   1  '), 'บัตร 1')
+  assert.equal(normalizePaymentChannel('   '), null)
+  assert.equal(normalizePaymentChannel(null), null)
+
+  const channels = collectPaymentChannels(
+    [
+      { payment_channel: 'บัตร 2' },
+      { payment_channel: 'บัตร 1' },
+      { payment_channel: 'บัตร 10' },
+      { payment_channel: null },
+    ],
+    [{ payment_channel: 'บัตร 1' }, { payment_channel: 'หักบัญชี' }],
+  )
+  assert.deepEqual(channels, ['บัตร 1', 'บัตร 2', 'บัตร 10', 'หักบัญชี'])
+
+  const suggestions = buildChannelSuggestions(['บัตร KTC'])
+  assert.deepEqual(suggestions, ['บัตร KTC', 'บัตร 1', 'บัตร 2', 'หักบัญชี'])
+
+  assert.equal(matchesChannelFilter('บัตร 1', 'all'), true)
+  assert.equal(matchesChannelFilter('บัตร 1', 'บัตร 1'), true)
+  assert.equal(matchesChannelFilter('บัตร 2', 'บัตร 1'), false)
+  assert.equal(matchesChannelFilter(null, CHANNEL_FILTER_NONE), true)
+  assert.equal(matchesChannelFilter('บัตร 1', CHANNEL_FILTER_NONE), false)
+
+  const plan1: InstallmentPlan = {
+    id: 'c1',
+    user_id: 'u1',
+    title: 'มือถือ',
+    total_amount: 12000,
+    months: 6,
+    first_due: '2026-12-15',
+    payment_channel: 'บัตร 1',
+  }
+  const s1 = summarizePlan(
+    plan1,
+    [
+      { id: 'p1', plan_id: 'c1', seq: 1, due_date: '2026-12-15', amount: 2000, transaction_id: null },
+      { id: 'p2', plan_id: 'c1', seq: 2, due_date: '2027-01-15', amount: 2000, transaction_id: null },
+    ],
+    '2026-12-15',
+  )
+  const summary = summarizeChannelSelection([s1], [
+    {
+      plan: { is_active: true, monthly_amount: 534.47, payment_channel: 'บัตร 1' },
+      effectiveDebt: 0,
+      nextDue: { amount: 534.47 },
+    },
+  ])
+  assert.equal(summary.count, 2)
+  assert.equal(summary.remainingDebt, 4000)
+  assert.equal(summary.monthlyOutflow, 2534.47)
 })

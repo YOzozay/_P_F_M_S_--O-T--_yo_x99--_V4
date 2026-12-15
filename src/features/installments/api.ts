@@ -1,3 +1,4 @@
+import { normalizePaymentChannel } from '../../lib/installments'
 import { supabase, unwrap } from '../../lib/supabase'
 import type {
   BookOption,
@@ -9,10 +10,10 @@ import type {
 } from '../../lib/types'
 
 const PLAN_COLS =
-  'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula'
+  'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula,payment_channel'
 const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id,paid_on'
 const RECURRING_COLS =
-  'id,user_id,title,monthly_amount,due_day,start_month,principal_remaining,mrr_rate,rate_formula,is_active'
+  'id,user_id,title,monthly_amount,due_day,start_month,principal_remaining,mrr_rate,rate_formula,payment_channel,is_active'
 const SETTLEMENT_COLS = 'id,recurring_id,cycle_month,amount,transaction_id,paid_on'
 
 interface BookMemberRow {
@@ -99,6 +100,7 @@ export async function createPlan(
     principal_remaining?: number | null
     mrr_rate?: number | null
     rate_formula?: string | null
+    payment_channel?: string | null
   },
 ): Promise<InstallmentPlan> {
   return unwrap(
@@ -115,6 +117,7 @@ export async function createPlan(
         principal_remaining: input.principal_remaining ?? null,
         mrr_rate: input.mrr_rate ?? null,
         rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
+        payment_channel: normalizePaymentChannel(input.payment_channel),
       })
       .select(PLAN_COLS)
       .single(),
@@ -169,11 +172,17 @@ export async function unmarkPaymentPaidRetroactive(paymentId: string): Promise<v
   )
 }
 
-export async function renamePlan(id: string, title: string): Promise<void> {
+export async function updatePlanMeta(
+  id: string,
+  patch: { title: string; payment_channel: string | null },
+): Promise<void> {
   unwrap(
     await supabase
       .from('installment_plans')
-      .update({ title })
+      .update({
+        title: patch.title,
+        payment_channel: normalizePaymentChannel(patch.payment_channel),
+      })
       .eq('id', id)
       .select('id')
       .single(),
@@ -268,6 +277,7 @@ export async function createRecurringPlan(
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel?: string | null
   },
 ): Promise<RecurringObligation> {
   return unwrap(
@@ -282,6 +292,7 @@ export async function createRecurringPlan(
         principal_remaining: input.principal_remaining,
         mrr_rate: input.mrr_rate,
         rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
+        payment_channel: normalizePaymentChannel(input.payment_channel),
         is_active: true,
       })
       .select(RECURRING_COLS)
@@ -299,6 +310,7 @@ export async function updateRecurringPlan(
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel?: string | null
     is_active: boolean
   },
 ): Promise<void> {
@@ -313,6 +325,7 @@ export async function updateRecurringPlan(
         principal_remaining: patch.principal_remaining,
         mrr_rate: patch.mrr_rate,
         rate_formula: patch.rate_formula?.trim() ? patch.rate_formula.trim() : null,
+        payment_channel: normalizePaymentChannel(patch.payment_channel),
         is_active: patch.is_active,
       })
       .eq('id', id)

@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { CreditCard } from 'lucide-react'
 import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import {
+  CHANNEL_FILTER_NONE,
+  PAYMENT_CHANNEL_MAX_LEN,
+  buildChannelSuggestions,
   collectDuePayments,
+  collectPaymentChannels,
   isInstallmentPaid,
+  matchesChannelFilter,
+  normalizePaymentChannel,
   summarizeAllPlans,
+  summarizeChannelSelection,
   summarizePlan,
   type PlanSummary,
 } from '../../lib/installments'
@@ -46,10 +54,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [settlementsByPlan, setSettlementsByPlan] = useState<Record<string, RecurringSettlement[]>>({})
   const [books, setBooks] = useState<BookOption[]>([])
   const [filter, setFilter] = useState<PlanFilter>('active')
+  const [channelFilter, setChannelFilter] = useState<string>('all')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [expandedRecurring, setExpandedRecurring] = useState<Record<string, boolean>>({})
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
+  const [renameChannel, setRenameChannel] = useState('')
   const [payTarget, setPayTarget] = useState<PayModalTarget | null>(null)
   const [adjustTarget, setAdjustTarget] = useState<PlanSummary | null>(null)
   const [editRecurringTarget, setEditRecurringTarget] = useState<RecurringObligation | null>(null)
@@ -106,6 +116,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel: string | null
   }) {
     try {
       const created = await api.createPlan(user.id, input)
@@ -132,6 +143,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     principal_remaining: number | null
     mrr_rate: number | null
     rate_formula: string | null
+    payment_channel: string | null
   }) {
     try {
       const created = await api.createRecurringPlan(user.id, input)
@@ -180,6 +192,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
       principal_remaining: number | null
       mrr_rate: number | null
       rate_formula: string | null
+      payment_channel: string | null
       is_active: boolean
     },
   ) {
@@ -249,11 +262,17 @@ export default function InstallmentsPage({ user }: { user: User }) {
     if (renamingBusy) return
     const clean = renameText.trim()
     if (!clean) return setError('ชื่อแผนผ่อนชำระต้องไม่ว่าง')
+    const cleanChannel = normalizePaymentChannel(renameChannel)
     setRenamingBusy(true)
     try {
-      await api.renamePlan(planId, clean)
+      await api.updatePlanMeta(planId, { title: clean, payment_channel: cleanChannel })
       setRenamingId(null)
       setError('')
+      setNotice(
+        cleanChannel
+          ? `อัปเดต "${clean}" (${cleanChannel}) แล้ว`
+          : `อัปเดต "${clean}" แล้ว`,
+      )
       await latestReload.current()
     } catch (e) {
       fail(e)
@@ -422,6 +441,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     ...dueItems.map((item) => ({
       key: `inst-${item.payment.id}`,
       title: item.plan.title,
+      channel: normalizePaymentChannel(item.plan.payment_channel),
       badgeText: `งวด ${item.payment.seq}/${item.plan.months}`,
       dueDate: item.payment.due_date,
       daysDelta: item.daysDelta,
@@ -433,6 +453,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     ...recurringDueItems.map((item) => ({
       key: `rec-${item.plan.id}-${item.cycleMonth}`,
       title: item.plan.title,
+      channel: normalizePaymentChannel(item.plan.payment_channel),
       badgeText: `รอบ ${item.cycleMonth}`,
       dueDate: item.dueDate,
       daysDelta: item.daysDelta,
@@ -445,17 +466,50 @@ export default function InstallmentsPage({ user }: { user: User }) {
     })),
   ].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
 
-  const filteredSummaries = summaries.filter((s) => {
+  const existingChannels = collectPaymentChannels(plans, recurringPlans)
+  const channelSuggestions = buildChannelSuggestions(existingChannels)
+  const effectiveChannelFilter =
+    channelFilter === 'all' ||
+    channelFilter === CHANNEL_FILTER_NONE ||
+    existingChannels.includes(channelFilter)
+      ? channelFilter
+      : 'all'
+
+  const statusSummaries = summaries.filter((s) => {
     if (filter === 'active') return !s.isCompleted
     if (filter === 'completed') return s.isCompleted
     return true
   })
 
-  const filteredRecurring = recurringSummaries.filter((s) => {
+  const statusRecurring = recurringSummaries.filter((s) => {
     if (filter === 'active') return s.plan.is_active
     if (filter === 'completed') return !s.plan.is_active
     return true
   })
+
+  const channelCounts = new Map<string, number>()
+  let untaggedCount = 0
+  for (const s of statusSummaries) {
+    const ch = normalizePaymentChannel(s.plan.payment_channel)
+    if (ch) channelCounts.set(ch, (channelCounts.get(ch) ?? 0) + 1)
+    else untaggedCount++
+  }
+  for (const s of statusRecurring) {
+    const ch = normalizePaymentChannel(s.plan.payment_channel)
+    if (ch) channelCounts.set(ch, (channelCounts.get(ch) ?? 0) + 1)
+    else untaggedCount++
+  }
+
+  const filteredSummaries = statusSummaries.filter((s) =>
+    matchesChannelFilter(s.plan.payment_channel, effectiveChannelFilter),
+  )
+  const filteredRecurring = statusRecurring.filter((s) =>
+    matchesChannelFilter(s.plan.payment_channel, effectiveChannelFilter),
+  )
+  const channelSummary =
+    effectiveChannelFilter !== 'all'
+      ? summarizeChannelSelection(filteredSummaries, filteredRecurring)
+      : null
 
   const totalItemsAll = plans.length + recurringPlans.length
   const totalActiveAll = allStats.activeCount + activeRecurringCount
@@ -525,6 +579,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
       <section className="ledger-grid">
         <div className={`ledger-form-col ot-form-col inst-form-col ${showFormOnMobile ? 'is-mobile-open' : ''}`}>
           <InstallmentPlanForm
+            channelSuggestions={channelSuggestions}
             onCreateInstallment={handleCreateInstallment}
             onCreateRecurring={handleCreateRecurring}
           />
@@ -545,6 +600,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
                     <div className="due-main">
                       <div className="row wrap">
                         <strong>{item.title}</strong>
+                        {item.channel && (
+                          <span className="badge inst-badge-channel">
+                            <CreditCard size={11} strokeWidth={2} aria-hidden="true" />
+                            {item.channel}
+                          </span>
+                        )}
                         <span className="badge">{item.badgeText}</span>
                       </div>
                       <div className="due-sub">
@@ -596,6 +657,63 @@ export default function InstallmentsPage({ user }: { user: User }) {
             </div>
           </div>
 
+          {existingChannels.length > 0 && (
+            <div className="inst-channel-filter-row" role="group" aria-label="กรองตามประเภทหรือบัตรที่ใช้ผ่อน">
+              <button
+                type="button"
+                className={`btn-chip ${effectiveChannelFilter === 'all' ? 'active' : ''}`}
+                aria-pressed={effectiveChannelFilter === 'all'}
+                onClick={() => setChannelFilter('all')}
+              >
+                ทุกประเภท ({statusSummaries.length + statusRecurring.length})
+              </button>
+              {existingChannels.map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  className={`btn-chip inst-channel-chip ${effectiveChannelFilter === ch ? 'active' : ''}`}
+                  aria-pressed={effectiveChannelFilter === ch}
+                  onClick={() => setChannelFilter(ch)}
+                >
+                  <CreditCard size={12} strokeWidth={2} aria-hidden="true" />
+                  <span>{ch} ({channelCounts.get(ch) ?? 0})</span>
+                </button>
+              ))}
+              {untaggedCount > 0 && (
+                <button
+                  type="button"
+                  className={`btn-chip ${effectiveChannelFilter === CHANNEL_FILTER_NONE ? 'active' : ''}`}
+                  aria-pressed={effectiveChannelFilter === CHANNEL_FILTER_NONE}
+                  onClick={() => setChannelFilter(CHANNEL_FILTER_NONE)}
+                >
+                  ไม่ระบุ ({untaggedCount})
+                </button>
+              )}
+            </div>
+          )}
+
+          {channelSummary && (
+            <div className="inst-channel-summary" role="status">
+              <div className="inst-channel-summary-title">
+                <CreditCard size={14} strokeWidth={2} aria-hidden="true" />
+                <strong>
+                  {effectiveChannelFilter === CHANNEL_FILTER_NONE ? 'ยังไม่ระบุประเภท/บัตร' : effectiveChannelFilter}
+                </strong>
+                <span className="text-muted">({channelSummary.count} รายการ)</span>
+              </div>
+              <div className="inst-channel-summary-metrics">
+                <span>
+                  ยอด/รอบ <strong className="expense">฿{baht(channelSummary.monthlyOutflow)}</strong>
+                </span>
+                {channelSummary.remainingDebt > 0 && (
+                  <span>
+                    คงเหลือรวม <strong className="expense">฿{baht(channelSummary.remainingDebt)}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div className="card empty-state"><p>กำลังโหลดข้อมูลแผนผ่อนชำระ…</p></div>
           ) : filteredSummaries.length === 0 && filteredRecurring.length === 0 ? (
@@ -635,6 +753,12 @@ export default function InstallmentsPage({ user }: { user: User }) {
                       <div className="plan-title-wrap">
                         <div className="row wrap">
                           <h3>{s.plan.title}</h3>
+                          {normalizePaymentChannel(s.plan.payment_channel) && (
+                            <span className="badge inst-badge-channel">
+                              <CreditCard size={11} strokeWidth={2} aria-hidden="true" />
+                              {normalizePaymentChannel(s.plan.payment_channel)}
+                            </span>
+                          )}
                           <span className="badge inst-badge-recurring">ไม่มีกำหนดจบ</span>
                           <span
                             className={`due-pill ${
@@ -845,39 +969,75 @@ export default function InstallmentsPage({ user }: { user: User }) {
                       <div className="plan-title-wrap">
                         {isRenaming ? (
                           <form
-                            className="row wrap"
+                            className="plan-edit-form"
                             onSubmit={(e) => {
                               e.preventDefault()
                               void handleRename(s.plan.id)
                             }}
                           >
-                            <input
-                              className="input-base"
-                              aria-label="แก้ไขชื่อแผนผ่อนชำระ"
-                              value={renameText}
-                              disabled={renamingBusy}
-                              onChange={(e) => setRenameText(e.target.value)}
-                              maxLength={120}
-                            />
-                            <button
-                              type="submit"
-                              className="btn-primary btn-sm"
-                              disabled={renamingBusy}
-                            >
-                              {renamingBusy ? 'กำลังบันทึก…' : 'บันทึก'}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-outline btn-sm"
-                              disabled={renamingBusy}
-                              onClick={() => setRenamingId(null)}
-                            >
-                              ยกเลิก
-                            </button>
+                            <div className="plan-edit-inputs">
+                              <input
+                                className="input-base"
+                                aria-label="แก้ไขชื่อแผนผ่อนชำระ"
+                                placeholder="ชื่อรายการ"
+                                value={renameText}
+                                disabled={renamingBusy}
+                                onChange={(e) => setRenameText(e.target.value)}
+                                maxLength={120}
+                              />
+                              <input
+                                className="input-base"
+                                aria-label="ประเภทหรือบัตรที่ใช้ผ่อน"
+                                placeholder="ประเภท/บัตร เช่น บัตร 1"
+                                value={renameChannel}
+                                disabled={renamingBusy}
+                                onChange={(e) => setRenameChannel(e.target.value)}
+                                maxLength={PAYMENT_CHANNEL_MAX_LEN}
+                              />
+                            </div>
+                            <div className="preset-row">
+                              {channelSuggestions.slice(0, 6).map((ch) => {
+                                const active = normalizePaymentChannel(renameChannel) === ch
+                                return (
+                                  <button
+                                    key={ch}
+                                    type="button"
+                                    className={`btn-chip ${active ? 'active' : ''}`}
+                                    disabled={renamingBusy}
+                                    onClick={() => setRenameChannel(active ? '' : ch)}
+                                  >
+                                    {ch}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                            <div className="row">
+                              <button
+                                type="submit"
+                                className="btn-primary btn-sm"
+                                disabled={renamingBusy}
+                              >
+                                {renamingBusy ? 'กำลังบันทึก…' : 'บันทึก'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm"
+                                disabled={renamingBusy}
+                                onClick={() => setRenamingId(null)}
+                              >
+                                ยกเลิก
+                              </button>
+                            </div>
                           </form>
                         ) : (
                           <div className="row wrap">
                             <h3>{s.plan.title}</h3>
+                            {normalizePaymentChannel(s.plan.payment_channel) && (
+                              <span className="badge inst-badge-channel">
+                                <CreditCard size={11} strokeWidth={2} aria-hidden="true" />
+                                {normalizePaymentChannel(s.plan.payment_channel)}
+                              </span>
+                            )}
                             {s.plan.is_variable && <span className="badge inst-badge-mrr">ปรับตาม MRR</span>}
                             <span className={`due-pill ${s.isCompleted ? 'is-paid' : s.overdueCount > 0 ? 'is-overdue' : 'is-soon'}`}>
                               {s.isCompleted
@@ -915,9 +1075,10 @@ export default function InstallmentsPage({ user }: { user: User }) {
                             onClick={() => {
                               setRenamingId(s.plan.id)
                               setRenameText(s.plan.title)
+                              setRenameChannel(s.plan.payment_channel ?? '')
                             }}
                           >
-                            เปลี่ยนชื่อ
+                            แก้ไข
                           </button>
                           <button
                             type="button"
@@ -1086,6 +1247,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
       {editRecurringTarget && (
         <EditRecurringModal
           plan={editRecurringTarget}
+          channelSuggestions={channelSuggestions}
           onClose={() => setEditRecurringTarget(null)}
           onSave={handleEditRecurringSave}
         />

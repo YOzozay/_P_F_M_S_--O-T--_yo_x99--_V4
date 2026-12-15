@@ -261,3 +261,101 @@ export function summarizeAllPlans(
     dueSoonAmount: dueSoonSatang / 100,
   }
 }
+
+export const PAYMENT_CHANNEL_MAX_LEN = 60
+export const DEFAULT_PAYMENT_CHANNELS = ['บัตร 1', 'บัตร 2', 'หักบัญชี'] as const
+export const CHANNEL_FILTER_NONE = '__none__'
+
+/** ทำความสะอาดชื่อประเภท/บัตรที่ใช้ผ่อน (คืน null หากว่าง) */
+export function normalizePaymentChannel(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const clean = raw.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  return clean.slice(0, PAYMENT_CHANNEL_MAX_LEN)
+}
+
+/** รวบรวมรายชื่อประเภท/บัตรทั้งหมดที่ถูกใช้อยู่ (ไม่ซ้ำ, เรียงตามตัวอักษรไทย/เลข) */
+export function collectPaymentChannels(
+  plans: Pick<InstallmentPlan, 'payment_channel'>[],
+  recurringPlans: { payment_channel?: string | null }[],
+): string[] {
+  const seen = new Set<string>()
+  for (const p of plans) {
+    const ch = normalizePaymentChannel(p.payment_channel)
+    if (ch) seen.add(ch)
+  }
+  for (const r of recurringPlans) {
+    const ch = normalizePaymentChannel(r.payment_channel)
+    if (ch) seen.add(ch)
+  }
+  return Array.from(seen).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }))
+}
+
+/** รวมรายชื่อบัตรที่เคยใช้เข้ากับค่าแนะนำเริ่มต้น (เช่น บัตร 1, บัตร 2, หักบัญชี) */
+export function buildChannelSuggestions(existing: string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const ch of existing) {
+    const clean = normalizePaymentChannel(ch)
+    if (clean && !seen.has(clean)) {
+      seen.add(clean)
+      out.push(clean)
+    }
+  }
+  for (const def of DEFAULT_PAYMENT_CHANNELS) {
+    if (!seen.has(def)) {
+      seen.add(def)
+      out.push(def)
+    }
+  }
+  return out
+}
+
+export function matchesChannelFilter(
+  channel: string | null | undefined,
+  filter: string,
+): boolean {
+  if (filter === 'all') return true
+  const clean = normalizePaymentChannel(channel)
+  if (filter === CHANNEL_FILTER_NONE) return clean === null
+  return clean === filter
+}
+
+export interface ChannelFilterSummary {
+  count: number
+  remainingDebt: number
+  monthlyOutflow: number
+}
+
+/** สรุปจำนวนรายการ, ยอดหนี้คงเหลือ และยอดจ่ายต่อรอบถัดไปของประเภท/บัตรที่กรองอยู่ */
+export function summarizeChannelSelection(
+  planSummaries: PlanSummary[],
+  recurringSummaries: {
+    plan: { is_active: boolean; monthly_amount: number; payment_channel?: string | null }
+    effectiveDebt: number
+    nextDue: { amount: number } | null
+  }[],
+): ChannelFilterSummary {
+  let remainingSatang = 0
+  let monthlySatang = 0
+
+  for (const s of planSummaries) {
+    remainingSatang += toSatang(s.effectiveRemainingDebt)
+    if (!s.isCompleted && s.nextDue) {
+      monthlySatang += toSatang(s.nextDue.amount)
+    }
+  }
+
+  for (const r of recurringSummaries) {
+    remainingSatang += toSatang(r.effectiveDebt)
+    if (r.plan.is_active) {
+      monthlySatang += toSatang(r.nextDue ? r.nextDue.amount : r.plan.monthly_amount)
+    }
+  }
+
+  return {
+    count: planSummaries.length + recurringSummaries.length,
+    remainingDebt: remainingSatang / 100,
+    monthlyOutflow: monthlySatang / 100,
+  }
+}
