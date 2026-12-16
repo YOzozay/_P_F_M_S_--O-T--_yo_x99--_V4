@@ -2136,6 +2136,11 @@ a:focus-visible {
   background-color: var(--tag-purple-bg);
   color: var(--tag-purple-fg);
 }
+.badge.inst-badge-muted {
+  background-color: var(--color-bg-input-muted);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
 
 .inst-channel-field {
   display: grid;
@@ -2152,6 +2157,13 @@ a:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.inst-header-btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .inst-manage-btn {
@@ -2260,6 +2272,175 @@ a:focus-visible {
 .channel-rename-form .input-base {
   flex: 1 1 180px;
   min-width: 0;
+}
+
+.batch-pay-modal {
+  width: min(540px, 100%);
+}
+.batch-total-badge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
+  padding: 4px 10px;
+}
+.batch-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 0.6rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-well);
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+.batch-filter-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.batch-pay-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: -4px;
+}
+.batch-pay-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 22px 16px;
+  border-radius: 0.75rem;
+  border: 1px dashed var(--color-border);
+  background-color: var(--color-bg-well);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.batch-pay-empty strong {
+  color: var(--color-text-primary);
+  font-size: 0.9rem;
+}
+.batch-pay-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  max-height: min(360px, 44dvh);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.batch-pay-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-well);
+  transition: border-color 140ms, opacity 140ms, background-color 140ms;
+}
+.batch-pay-row.is-selected {
+  background-color: var(--color-bg-surface);
+  border-color: var(--color-border-input);
+}
+.batch-pay-row.is-excluded {
+  opacity: 0.62;
+}
+.batch-pay-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  gap: 8px !important;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.batch-pay-check input[type="checkbox"] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.batch-pay-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.batch-pay-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.batch-pay-title {
+  font-size: 0.89rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.batch-pay-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+}
+.batch-edited-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.batch-pay-amt-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.batch-pay-amt {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.batch-amt-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.batch-amt-input {
+  width: 96px !important;
+  padding: 4px 8px !important;
+  font-size: 0.85rem !important;
+  text-align: right;
+  font-family: var(--font-mono);
+}
+.batch-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px !important;
+  min-height: 26px;
+}
+.batch-remember-row {
+  padding: 7px 10px;
+  border-radius: 0.55rem;
+  border: 1px dashed var(--color-border-input);
+  background-color: var(--color-bg-well);
+  font-size: 0.82rem;
+}
+.batch-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .inst-channel-filter-row {

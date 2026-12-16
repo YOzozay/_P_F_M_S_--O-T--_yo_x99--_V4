@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { CreditCard } from 'lucide-react'
+import { CheckCheck, CreditCard } from 'lucide-react'
 import { toast } from 'sonner'
 import { todayBangkok } from '../../lib/date'
 import {
   CHANNEL_FILTER_NONE,
+  collectBatchPayCandidates,
   collectDuePayments,
   collectPaymentChannels,
   countChannelUsage,
@@ -35,6 +36,7 @@ import type {
 } from '../../lib/types'
 import AdjustInstallmentModal from './AdjustInstallmentModal'
 import * as api from './api'
+import BatchPayModal from './BatchPayModal'
 import EditRecurringModal from './EditRecurringModal'
 import InstallmentPlanForm from './InstallmentPlanForm'
 import ManageChannelsModal from './ManageChannelsModal'
@@ -59,11 +61,13 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const [filter, setFilter] = useState<PlanFilter>('active')
   const [channelFilter, setChannelFilter] = useState<string>('all')
   const [manageChannelsOpen, setManageChannelsOpen] = useState(false)
+  const [batchPayOpen, setBatchPayOpen] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [expandedRecurring, setExpandedRecurring] = useState<Record<string, boolean>>({})
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const [renameChannel, setRenameChannel] = useState('')
+  const [renameExcludeBatch, setRenameExcludeBatch] = useState(false)
   const [payTarget, setPayTarget] = useState<PayModalTarget | null>(null)
   const [adjustTarget, setAdjustTarget] = useState<PlanSummary | null>(null)
   const [editRecurringTarget, setEditRecurringTarget] = useState<RecurringObligation | null>(null)
@@ -154,6 +158,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel: string | null
+    exclude_from_batch_pay: boolean
   }) {
     try {
       const created = await api.createPlan(user.id, input)
@@ -181,6 +186,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel: string | null
+    exclude_from_batch_pay: boolean
   }) {
     try {
       const created = await api.createRecurringPlan(user.id, input)
@@ -230,6 +236,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
       mrr_rate: number | null
       rate_formula: string | null
       payment_channel: string | null
+      exclude_from_batch_pay: boolean
       is_active: boolean
     },
   ) {
@@ -302,7 +309,11 @@ export default function InstallmentsPage({ user }: { user: User }) {
     const cleanChannel = normalizePaymentChannel(renameChannel)
     setRenamingBusy(true)
     try {
-      await api.updatePlanMeta(planId, { title: clean, payment_channel: cleanChannel })
+      await api.updatePlanMeta(planId, {
+        title: clean,
+        payment_channel: cleanChannel,
+        exclude_from_batch_pay: renameExcludeBatch,
+      })
       setRenamingId(null)
       setError('')
       setNotice(
@@ -316,6 +327,38 @@ export default function InstallmentsPage({ user }: { user: User }) {
     } finally {
       setRenamingBusy(false)
     }
+  }
+
+  async function handleBatchPayConfirm(input: {
+    items: api.BatchPayItemPayload[]
+    bookId: string
+    paidOn: string
+    exclusionChanges: { kind: 'installment' | 'recurring'; planId: string; excluded: boolean }[]
+  }) {
+    const bookName = books.find((b) => b.id === input.bookId)?.name ?? 'สมุดบัญชี'
+    const result = await api.payBatchObligations(input.items, input.bookId, input.paidOn)
+    let savedDefaultsFailed = false
+    if (input.exclusionChanges.length > 0) {
+      try {
+        await api.updateBatchPayExclusions(input.exclusionChanges)
+      } catch {
+        savedDefaultsFailed = true
+      }
+    }
+    setBatchPayOpen(false)
+    setError(savedDefaultsFailed ? 'บันทึกการจ่ายแล้ว แต่บันทึกค่าเริ่มต้นการยกเว้นไม่สำเร็จ' : '')
+    if (result.paidCount === 0) {
+      setNotice('รายการที่เลือกทั้งหมดถูกชำระไปแล้ว ระบบอัปเดตสถานะล่าสุดให้แล้ว')
+    } else if (result.skippedCount > 0) {
+      setNotice(
+        `จ่ายสำเร็จ ${result.paidCount} รายการ รวม ฿${baht(result.totalAmount)} ลงสมุด "${bookName}" (ข้าม ${result.skippedCount} รายการที่จ่ายแล้ว)`,
+      )
+    } else {
+      setNotice(
+        `จ่ายสำเร็จ ${result.paidCount} รายการ รวม ฿${baht(result.totalAmount)} ลงสมุด "${bookName}" แล้ว`,
+      )
+    }
+    await latestReload.current()
   }
 
   async function handlePayConfirm(
@@ -548,6 +591,20 @@ export default function InstallmentsPage({ user }: { user: User }) {
   const showFormOnMobile = mobileFormOpen || (!loading && totalItemsAll === 0)
   const showGroupLabels = filteredRecurring.length > 0 && filteredSummaries.length > 0
 
+  const batchScopedCandidates = collectBatchPayCandidates(
+    summaries.filter((s) => matchesChannelFilter(s.plan.payment_channel, effectiveChannelFilter)),
+    recurringSummaries.filter((r) => matchesChannelFilter(r.plan.payment_channel, effectiveChannelFilter)),
+    today,
+    'current_month',
+  )
+  const batchDefaultCount = batchScopedCandidates.filter((c) => !c.excludedByDefault).length
+  const channelFilterLabel =
+    effectiveChannelFilter === 'all'
+      ? null
+      : effectiveChannelFilter === CHANNEL_FILTER_NONE
+        ? 'ไม่ระบุประเภท/บัตร'
+        : effectiveChannelFilter
+
   return (
     <div className="ledger-page">
       <section className="card inst-strip" aria-label="สรุปยอดผ่อนชำระและรายจ่ายประจำ">
@@ -688,14 +745,30 @@ export default function InstallmentsPage({ user }: { user: User }) {
                   ทั้งหมด ({totalItemsAll})
                 </button>
               </div>
-              <button
-                type="button"
-                className="btn-outline btn-sm inst-manage-btn"
-                onClick={() => setManageChannelsOpen(true)}
-              >
-                <CreditCard size={14} strokeWidth={2} aria-hidden="true" />
-                <span>จัดการบัตร{paymentChannels.length > 0 ? ` (${paymentChannels.length})` : ''}</span>
-              </button>
+              <div className="inst-header-btns">
+                {totalActiveAll > 0 && (
+                  <button
+                    type="button"
+                    className={`${batchDefaultCount > 0 ? 'btn-primary' : 'btn-outline'} btn-sm inst-manage-btn`}
+                    disabled={loading}
+                    onClick={() => setBatchPayOpen(true)}
+                  >
+                    <CheckCheck size={15} strokeWidth={2.2} aria-hidden="true" />
+                    <span>
+                      {effectiveChannelFilter !== 'all' ? 'จ่ายบัตรนี้' : 'จ่ายทั้งหมด'}
+                      {batchDefaultCount > 0 ? ` (${batchDefaultCount})` : ''}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-outline btn-sm inst-manage-btn"
+                  onClick={() => setManageChannelsOpen(true)}
+                >
+                  <CreditCard size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>จัดการบัตร{paymentChannels.length > 0 ? ` (${paymentChannels.length})` : ''}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -805,6 +878,9 @@ export default function InstallmentsPage({ user }: { user: User }) {
                             </span>
                           )}
                           <span className="badge inst-badge-recurring">ไม่มีกำหนดจบ</span>
+                          {s.plan.exclude_from_batch_pay && (
+                            <span className="badge inst-badge-muted">ยกเว้นจ่ายรวม</span>
+                          )}
                           <span
                             className={`due-pill ${
                               !s.plan.is_active
@@ -1039,6 +1115,15 @@ export default function InstallmentsPage({ user }: { user: User }) {
                                 onCreateChannel={handleCreateChannel}
                               />
                             </div>
+                            <label className="checkbox-row">
+                              <input
+                                type="checkbox"
+                                checked={renameExcludeBatch}
+                                disabled={renamingBusy}
+                                onChange={(e) => setRenameExcludeBatch(e.target.checked)}
+                              />
+                              <span>ยกเว้นจากปุ่ม &quot;จ่ายทั้งหมด&quot;</span>
+                            </label>
                             <div className="row">
                               <button
                                 type="submit"
@@ -1067,6 +1152,9 @@ export default function InstallmentsPage({ user }: { user: User }) {
                               </span>
                             )}
                             {s.plan.is_variable && <span className="badge inst-badge-mrr">ปรับตาม MRR</span>}
+                            {s.plan.exclude_from_batch_pay && (
+                              <span className="badge inst-badge-muted">ยกเว้นจ่ายรวม</span>
+                            )}
                             <span className={`due-pill ${s.isCompleted ? 'is-paid' : s.overdueCount > 0 ? 'is-overdue' : 'is-soon'}`}>
                               {s.isCompleted
                                 ? 'ผ่อนครบแล้ว'
@@ -1104,6 +1192,7 @@ export default function InstallmentsPage({ user }: { user: User }) {
                               setRenamingId(s.plan.id)
                               setRenameText(s.plan.title)
                               setRenameChannel(s.plan.payment_channel ?? '')
+                              setRenameExcludeBatch(Boolean(s.plan.exclude_from_batch_pay))
                             }}
                           >
                             แก้ไข
@@ -1290,6 +1379,19 @@ export default function InstallmentsPage({ user }: { user: User }) {
           onCreate={handleCreateChannel}
           onRename={handleRenameChannel}
           onDelete={handleDeleteChannel}
+        />
+      )}
+
+      {batchPayOpen && (
+        <BatchPayModal
+          planSummaries={summaries}
+          recurringSummaries={recurringSummaries}
+          books={books}
+          todayYmd={today}
+          initialChannelFilter={effectiveChannelFilter}
+          channelFilterLabel={channelFilterLabel}
+          onClose={() => setBatchPayOpen(false)}
+          onConfirm={handleBatchPayConfirm}
         />
       )}
     </div>

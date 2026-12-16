@@ -363,3 +363,167 @@ export function summarizeChannelSelection(
     monthlyOutflow: monthlySatang / 100,
   }
 }
+
+export type BatchPayScope = 'current_month' | 'next_each'
+
+export interface BatchPayCandidate {
+  key: string
+  kind: 'installment' | 'recurring'
+  planId: string
+  title: string
+  channel: string | null
+  badgeText: string
+  dueDate: string // YYYY-MM-DD
+  cycleMonth: string // YYYY-MM
+  amount: number
+  isOverdue: boolean
+  daysDelta: number
+  excludedByDefault: boolean
+  paymentId?: string
+}
+
+export interface BatchPayRecurringInput {
+  plan: {
+    id: string
+    title: string
+    is_active: boolean
+    payment_channel?: string | null
+    exclude_from_batch_pay?: boolean
+  }
+  unpaidDueItems: {
+    cycleMonth: string
+    dueDate: string
+    amount: number
+    daysDelta: number
+  }[]
+  nextDue: {
+    cycleMonth: string
+    dueDate: string
+    amount: number
+    daysDelta: number
+  } | null
+}
+
+/** รวบรวมรายการที่ยังไม่จ่ายสำหรับปุ่ม "จ่ายทั้งหมด" (จัดกลุ่มรายการที่ยกเว้นอัตโนมัติไว้ด้านล่าง) */
+export function collectBatchPayCandidates(
+  planSummaries: PlanSummary[],
+  recurringSummaries: BatchPayRecurringInput[],
+  todayYmd: string,
+  scope: BatchPayScope,
+): BatchPayCandidate[] {
+  const currentMonth = todayYmd.slice(0, 7)
+  const items: BatchPayCandidate[] = []
+
+  for (const s of planSummaries) {
+    if (s.isCompleted) continue
+    const excluded = Boolean(s.plan.exclude_from_batch_pay)
+    const channel = normalizePaymentChannel(s.plan.payment_channel)
+
+    const targetPayments =
+      scope === 'current_month'
+        ? s.payments.filter((p) => !isInstallmentPaid(p) && p.due_date.slice(0, 7) <= currentMonth)
+        : s.nextDue
+          ? [s.nextDue]
+          : []
+
+    for (const p of targetPayments) {
+      const daysDelta = diffYmdDays(todayYmd, p.due_date)
+      items.push({
+        key: `inst:${p.id}`,
+        kind: 'installment',
+        planId: s.plan.id,
+        paymentId: p.id,
+        title: s.plan.title,
+        channel,
+        badgeText: `งวด ${p.seq}/${s.plan.months}`,
+        dueDate: p.due_date,
+        cycleMonth: p.due_date.slice(0, 7),
+        amount: Number(p.amount),
+        isOverdue: daysDelta < 0,
+        daysDelta,
+        excludedByDefault: excluded,
+      })
+    }
+  }
+
+  for (const r of recurringSummaries) {
+    if (!r.plan.is_active) continue
+    const excluded = Boolean(r.plan.exclude_from_batch_pay)
+    const channel = normalizePaymentChannel(r.plan.payment_channel)
+
+    const cycles: BatchPayRecurringInput['unpaidDueItems'] = []
+    if (scope === 'current_month') {
+      for (const c of r.unpaidDueItems) {
+        if (c.cycleMonth <= currentMonth) cycles.push(c)
+      }
+      if (
+        r.nextDue &&
+        r.nextDue.cycleMonth <= currentMonth &&
+        !cycles.some((c) => c.cycleMonth === r.nextDue!.cycleMonth)
+      ) {
+        cycles.push(r.nextDue)
+      }
+    } else {
+      const first = r.unpaidDueItems[0] ?? r.nextDue
+      if (first) cycles.push(first)
+    }
+
+    for (const c of cycles) {
+      items.push({
+        key: `rec:${r.plan.id}:${c.cycleMonth}`,
+        kind: 'recurring',
+        planId: r.plan.id,
+        title: r.plan.title,
+        channel,
+        badgeText: `รอบ ${c.cycleMonth}`,
+        dueDate: c.dueDate,
+        cycleMonth: c.cycleMonth,
+        amount: Number(c.amount),
+        isOverdue: c.daysDelta < 0,
+        daysDelta: c.daysDelta,
+        excludedByDefault: excluded,
+      })
+    }
+  }
+
+  return items.sort((a, b) => {
+    if (a.excludedByDefault !== b.excludedByDefault) return a.excludedByDefault ? 1 : -1
+    return (
+      a.dueDate.localeCompare(b.dueDate) ||
+      a.title.localeCompare(b.title, 'th', { numeric: true }) ||
+      a.badgeText.localeCompare(b.badgeText, 'th', { numeric: true })
+    )
+  })
+}
+
+export interface BatchSelectionSummary {
+  selectedCount: number
+  totalAmount: number
+  excludedDefaultCount: number
+}
+
+/** สรุปจำนวนรายการและยอดรวมที่เลือกจ่ายพร้อมกัน (คำนวณเป็นสตางค์ไม่เพี้ยน) */
+export function summarizeBatchSelection(
+  candidates: BatchPayCandidate[],
+  selectedKeys: ReadonlySet<string>,
+  amountOverrides: Readonly<Record<string, number>> = {},
+): BatchSelectionSummary {
+  let selectedCount = 0
+  let totalSatang = 0
+  let excludedDefaultCount = 0
+
+  for (const item of candidates) {
+    if (item.excludedByDefault) excludedDefaultCount++
+    if (!selectedKeys.has(item.key)) continue
+    const override = amountOverrides[item.key]
+    const amt = typeof override === 'number' && Number.isFinite(override) ? override : item.amount
+    selectedCount++
+    totalSatang += toSatang(amt)
+  }
+
+  return {
+    selectedCount,
+    totalAmount: totalSatang / 100,
+    excludedDefaultCount,
+  }
+}

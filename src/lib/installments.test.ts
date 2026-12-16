@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CHANNEL_FILTER_NONE,
+  collectBatchPayCandidates,
   collectDuePayments,
   collectPaymentChannels,
   computePaymentDueDate,
@@ -16,6 +17,7 @@ import {
   parseNonNegativeAmount,
   previewInstallmentSchedule,
   summarizeAllPlans,
+  summarizeBatchSelection,
   summarizeChannelSelection,
   summarizePlan,
 } from './installments.ts'
@@ -298,4 +300,94 @@ test('ประเภท/บัตรที่ใช้ผ่อน: ทำค�
   assert.equal(summary.count, 2)
   assert.equal(summary.remainingDebt, 4000)
   assert.equal(summary.monthlyOutflow, 2534.47)
+})
+
+test('collectBatchPayCandidates และ summarizeBatchSelection แยกรายการยกเว้นอัตโนมัติและคำนวณยอดสตางค์ตรง', () => {
+  const carPlan: InstallmentPlan = {
+    id: 'car',
+    user_id: 'u1',
+    title: 'กสิกรไทย ลีสซิ่ง',
+    total_amount: 1026480,
+    months: 84,
+    first_due: '2024-01-20',
+    exclude_from_batch_pay: true,
+  }
+  const phonePlan: InstallmentPlan = {
+    id: 'phone',
+    user_id: 'u1',
+    title: 'หูฟัง',
+    total_amount: 4087.98,
+    months: 6,
+    first_due: '2026-12-31',
+    payment_channel: 'บัตร 1',
+  }
+  const donePlan: InstallmentPlan = {
+    id: 'done',
+    user_id: 'u1',
+    title: 'ปิดแล้ว',
+    total_amount: 1000,
+    months: 1,
+    first_due: '2026-11-30',
+  }
+
+  const sCar = summarizePlan(
+    carPlan,
+    [
+      { id: 'car-36', plan_id: 'car', seq: 36, due_date: '2026-12-20', amount: 12220, transaction_id: null },
+      { id: 'car-37', plan_id: 'car', seq: 37, due_date: '2027-01-20', amount: 12220, transaction_id: null },
+    ],
+    '2026-12-16',
+  )
+  const sPhone = summarizePlan(
+    phonePlan,
+    [
+      { id: 'ph-1', plan_id: 'phone', seq: 1, due_date: '2026-12-31', amount: 681.33, transaction_id: null },
+      { id: 'ph-2', plan_id: 'phone', seq: 2, due_date: '2027-01-31', amount: 681.33, transaction_id: null },
+    ],
+    '2026-12-16',
+  )
+  const sDone = summarizePlan(
+    donePlan,
+    [{ id: 'd-1', plan_id: 'done', seq: 1, due_date: '2026-11-30', amount: 1000, transaction_id: 'tx-1' }],
+    '2026-12-16',
+  )
+
+  const recurring = [
+    {
+      plan: { id: 'net', title: 'เน็ตบ้าน', is_active: true, payment_channel: null, exclude_from_batch_pay: false },
+      unpaidDueItems: [
+        { cycleMonth: '2026-12', dueDate: '2026-12-31', amount: 534.47, daysDelta: 15 },
+      ],
+      nextDue: { cycleMonth: '2026-12', dueDate: '2026-12-31', amount: 534.47, daysDelta: 15 },
+    },
+    {
+      plan: { id: 'paid-this-month', title: 'ค่าไฟ', is_active: true, payment_channel: null, exclude_from_batch_pay: false },
+      unpaidDueItems: [],
+      nextDue: { cycleMonth: '2027-01', dueDate: '2027-01-31', amount: 1200, daysDelta: 46 },
+    },
+    {
+      plan: { id: 'paused', title: 'พักไว้', is_active: false, payment_channel: null, exclude_from_batch_pay: false },
+      unpaidDueItems: [],
+      nextDue: null,
+    },
+  ]
+
+  const monthItems = collectBatchPayCandidates([sCar, sPhone, sDone], recurring, '2026-12-16', 'current_month')
+  // ไม่รวมแผนปิดแล้ว/พักไว้/เดือน 2027-01 และจัด car (excludedByDefault) ไว้ท้ายสุด
+  assert.deepEqual(
+    monthItems.map((i) => i.key),
+    ['rec:net:2026-12', 'inst:ph-1', 'inst:car-36'],
+  )
+  assert.equal(monthItems[2].excludedByDefault, true)
+
+  const defaultSelected = new Set(monthItems.filter((i) => !i.excludedByDefault).map((i) => i.key))
+  const sel = summarizeBatchSelection(monthItems, defaultSelected, { 'rec:net:2026-12': 600.0 })
+  assert.equal(sel.selectedCount, 2)
+  assert.equal(sel.excludedDefaultCount, 1)
+  assert.equal(sel.totalAmount, 1281.33)
+
+  // โหมด next_each ต้องรวมงวดถัดไป 2027-01 ของ "ค่าไฟ" ด้วย
+  const nextEach = collectBatchPayCandidates([sCar, sPhone, sDone], recurring, '2026-12-16', 'next_each')
+  assert.equal(nextEach.length, 4)
+  assert.ok(nextEach.some((i) => i.key === 'rec:paid-this-month:2027-01'))
 })

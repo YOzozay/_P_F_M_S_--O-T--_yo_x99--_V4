@@ -12,10 +12,10 @@ import type {
 
 const CHANNEL_COLS = 'id,user_id,name'
 const PLAN_COLS =
-  'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula,payment_channel'
+  'id,user_id,title,total_amount,months,first_due,initial_paid_months,is_variable,principal_remaining,mrr_rate,rate_formula,payment_channel,exclude_from_batch_pay'
 const PAYMENT_COLS = 'id,plan_id,seq,due_date,amount,transaction_id,paid_on'
 const RECURRING_COLS =
-  'id,user_id,title,monthly_amount,due_day,start_month,principal_remaining,mrr_rate,rate_formula,payment_channel,is_active'
+  'id,user_id,title,monthly_amount,due_day,start_month,principal_remaining,mrr_rate,rate_formula,payment_channel,exclude_from_batch_pay,is_active'
 const SETTLEMENT_COLS = 'id,recurring_id,cycle_month,amount,transaction_id,paid_on'
 
 interface BookMemberRow {
@@ -157,6 +157,7 @@ export async function createPlan(
     mrr_rate?: number | null
     rate_formula?: string | null
     payment_channel?: string | null
+    exclude_from_batch_pay?: boolean
   },
 ): Promise<InstallmentPlan> {
   return unwrap(
@@ -174,6 +175,7 @@ export async function createPlan(
         mrr_rate: input.mrr_rate ?? null,
         rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
         payment_channel: normalizePaymentChannel(input.payment_channel),
+        exclude_from_batch_pay: Boolean(input.exclude_from_batch_pay),
       })
       .select(PLAN_COLS)
       .single(),
@@ -230,15 +232,19 @@ export async function unmarkPaymentPaidRetroactive(paymentId: string): Promise<v
 
 export async function updatePlanMeta(
   id: string,
-  patch: { title: string; payment_channel: string | null },
+  patch: { title: string; payment_channel: string | null; exclude_from_batch_pay?: boolean },
 ): Promise<void> {
+  const payload: Record<string, unknown> = {
+    title: patch.title,
+    payment_channel: normalizePaymentChannel(patch.payment_channel),
+  }
+  if (typeof patch.exclude_from_batch_pay === 'boolean') {
+    payload.exclude_from_batch_pay = patch.exclude_from_batch_pay
+  }
   unwrap(
     await supabase
       .from('installment_plans')
-      .update({
-        title: patch.title,
-        payment_channel: normalizePaymentChannel(patch.payment_channel),
-      })
+      .update(payload)
       .eq('id', id)
       .select('id')
       .single(),
@@ -334,6 +340,7 @@ export async function createRecurringPlan(
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel?: string | null
+    exclude_from_batch_pay?: boolean
   },
 ): Promise<RecurringObligation> {
   return unwrap(
@@ -349,6 +356,7 @@ export async function createRecurringPlan(
         mrr_rate: input.mrr_rate,
         rate_formula: input.rate_formula?.trim() ? input.rate_formula.trim() : null,
         payment_channel: normalizePaymentChannel(input.payment_channel),
+        exclude_from_batch_pay: Boolean(input.exclude_from_batch_pay),
         is_active: true,
       })
       .select(RECURRING_COLS)
@@ -367,23 +375,28 @@ export async function updateRecurringPlan(
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel?: string | null
+    exclude_from_batch_pay?: boolean
     is_active: boolean
   },
 ): Promise<void> {
+  const payload: Record<string, unknown> = {
+    title: patch.title,
+    monthly_amount: patch.monthly_amount,
+    due_day: patch.due_day,
+    start_month: patch.start_month,
+    principal_remaining: patch.principal_remaining,
+    mrr_rate: patch.mrr_rate,
+    rate_formula: patch.rate_formula?.trim() ? patch.rate_formula.trim() : null,
+    payment_channel: normalizePaymentChannel(patch.payment_channel),
+    is_active: patch.is_active,
+  }
+  if (typeof patch.exclude_from_batch_pay === 'boolean') {
+    payload.exclude_from_batch_pay = patch.exclude_from_batch_pay
+  }
   unwrap(
     await supabase
       .from('recurring_obligations')
-      .update({
-        title: patch.title,
-        monthly_amount: patch.monthly_amount,
-        due_day: patch.due_day,
-        start_month: patch.start_month,
-        principal_remaining: patch.principal_remaining,
-        mrr_rate: patch.mrr_rate,
-        rate_formula: patch.rate_formula?.trim() ? patch.rate_formula.trim() : null,
-        payment_channel: normalizePaymentChannel(patch.payment_channel),
-        is_active: patch.is_active,
-      })
+      .update(payload)
       .eq('id', id)
       .select('id')
       .single(),
@@ -467,6 +480,59 @@ export async function markRecurringPaidOffLedger(
       .single(),
   )
   return 'marked'
+}
+
+export interface BatchPayItemPayload {
+  kind: 'installment' | 'recurring'
+  payment_id?: string
+  recurring_id?: string
+  cycle_month?: string
+  amount?: number | null
+}
+
+export interface BatchPayResult {
+  paidCount: number
+  skippedCount: number
+  totalAmount: number
+}
+
+/** จ่ายหลายรายการพร้อมกันใน transaction เดียวผ่าน RPC pay_batch_obligations */
+export async function payBatchObligations(
+  items: BatchPayItemPayload[],
+  bookId: string,
+  paidOn: string,
+): Promise<BatchPayResult> {
+  const { data, error } = await supabase.rpc('pay_batch_obligations', {
+    p_items: items,
+    p_book: bookId,
+    p_paid_on: paidOn,
+  })
+  if (error) throw new Error(error.message)
+  const raw = (data ?? {}) as { paid_count?: number; skipped_count?: number; total_amount?: number | string }
+  return {
+    paidCount: Number(raw.paid_count ?? 0),
+    skippedCount: Number(raw.skipped_count ?? 0),
+    totalAmount: Number(raw.total_amount ?? 0),
+  }
+}
+
+export async function updateBatchPayExclusions(
+  changes: { kind: 'installment' | 'recurring'; planId: string; excluded: boolean }[],
+): Promise<void> {
+  if (changes.length === 0) return
+  await Promise.all(
+    changes.map(async (c) => {
+      const table = c.kind === 'installment' ? 'installment_plans' : 'recurring_obligations'
+      unwrap(
+        await supabase
+          .from(table)
+          .update({ exclude_from_batch_pay: c.excluded })
+          .eq('id', c.planId)
+          .select('id')
+          .single(),
+      )
+    }),
+  )
 }
 
 export async function unmarkRecurringPaidOffLedger(settlementId: string): Promise<void> {

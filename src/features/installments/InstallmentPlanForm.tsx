@@ -28,6 +28,7 @@ interface Props {
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel: string | null
+    exclude_from_batch_pay: boolean
   }) => Promise<boolean>
   onCreateRecurring: (input: {
     title: string
@@ -38,6 +39,7 @@ interface Props {
     mrr_rate: number | null
     rate_formula: string | null
     payment_channel: string | null
+    exclude_from_batch_pay: boolean
   }) => Promise<boolean>
 }
 
@@ -59,6 +61,7 @@ export default function InstallmentPlanForm({
   const [mode, setMode] = useState<PlanMode>('installment')
   const [title, setTitle] = useState('')
   const [paymentChannel, setPaymentChannel] = useState('')
+  const [excludeFromBatch, setExcludeFromBatch] = useState(false)
   const [isVariable, setIsVariable] = useState(false)
   const [amountMode, setAmountMode] = useState<AmountMode>('total')
   const [totalText, setTotalText] = useState('')
@@ -170,10 +173,12 @@ export default function InstallmentPlanForm({
           mrr_rate: parsedMrr,
           rate_formula: cleanFormula,
           payment_channel: normalizePaymentChannel(paymentChannel),
+          exclude_from_batch_pay: excludeFromBatch,
         })
         if (ok) {
           setTitle('')
           setPaymentChannel('')
+          setExcludeFromBatch(false)
           setRecurringAmountText('')
           setTrackHouseMeta(false)
           setPrincipalText('')
@@ -217,10 +222,12 @@ export default function InstallmentPlanForm({
         mrr_rate: parsedMrr,
         rate_formula: cleanFormula,
         payment_channel: normalizePaymentChannel(paymentChannel),
+        exclude_from_batch_pay: excludeFromBatch,
       })
       if (ok) {
         setTitle('')
         setPaymentChannel('')
+        setExcludeFromBatch(false)
         setTotalText('')
         setPerMonthText('')
         setMonthsText(isVariable ? '360' : '12')
@@ -355,6 +362,7 @@ export default function InstallmentPlanForm({
               <span className="ot-extra-title">เงินต้น &amp; MRR (ค่างวดบ้าน)</span>
               <span className="ot-extra-pills">
                 {trackHouseMeta && <span className="ot-extra-pill ot-meal">MRR</span>}
+                {excludeFromBatch && <span className="ot-extra-pill muted">ยกเว้นจ่ายรวม</span>}
               </span>
             </summary>
             <div className="ot-extra-body">
@@ -403,6 +411,14 @@ export default function InstallmentPlanForm({
                   เหมาะกับบิลรายเดือนทุกประเภท (ค่าเน็ต, ค่าน้ำ, ค่าไฟ, ค่าบ้าน) — แก้ไขยอดตอนกดจ่ายจริงได้
                 </small>
               )}
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={excludeFromBatch}
+                  onChange={(e) => setExcludeFromBatch(e.target.checked)}
+                />
+                <span>ยกเว้นจากปุ่ม &quot;จ่ายทั้งหมด&quot; (ไม่ต้องติ๊กอัตโนมัติ)</span>
+              </label>
             </div>
           </details>
         </>
@@ -499,6 +515,7 @@ export default function InstallmentPlanForm({
               <span className="ot-extra-pills">
                 {parsedInitialPaid > 0 && <span className="ot-extra-pill">ย้อนหลัง {parsedInitialPaid}</span>}
                 {isVariable && <span className="ot-extra-pill ot-meal">MRR</span>}
+                {excludeFromBatch && <span className="ot-extra-pill muted">ยกเว้นจ่ายรวม</span>}
                 {suggestedPaid > 0 && parsedInitialPaid === 0 && (
                   <span className="ot-extra-pill muted">ผ่านมา {suggestedPaid} งวด</span>
                 )}
@@ -569,6 +586,15 @@ export default function InstallmentPlanForm({
                   </div>
                 </div>
               )}
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={excludeFromBatch}
+                  onChange={(e) => setExcludeFromBatch(e.target.checked)}
+                />
+                <span>ยกเว้นจากปุ่ม &quot;จ่ายทั้งหมด&quot; (ไม่ต้องติ๊กอัตโนมัติ)</span>
+              </label>
             </div>
           </details>
         </>

@@ -114,6 +114,7 @@ export interface InstallmentPlan {
   mrr_rate?: number | null
   rate_formula?: string | null
   payment_channel?: string | null
+  exclude_from_batch_pay?: boolean
 }
 
 export interface InstallmentPayment {
@@ -137,6 +138,7 @@ export interface RecurringObligation {
   mrr_rate: number | null
   rate_formula: string | null
   payment_channel?: string | null
+  exclude_from_batch_pay?: boolean
   is_active: boolean
 }
 

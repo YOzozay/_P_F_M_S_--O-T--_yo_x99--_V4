@@ -25,6 +25,7 @@ interface Props {
       mrr_rate: number | null
       rate_formula: string | null
       payment_channel: string | null
+      exclude_from_batch_pay: boolean
       is_active: boolean
     },
   ) => Promise<void>
@@ -49,6 +50,7 @@ export default function EditRecurringModal({
     plan.mrr_rate != null ? String(Number(plan.mrr_rate)) : '',
   )
   const [formulaText, setFormulaText] = useState(plan.rate_formula ?? '')
+  const [excludeFromBatch, setExcludeFromBatch] = useState(Boolean(plan.exclude_from_batch_pay))
   const [isActive, setIsActive] = useState(plan.is_active)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -114,6 +116,7 @@ export default function EditRecurringModal({
         mrr_rate: parsedMrr,
         rate_formula: formulaText.trim() || null,
         payment_channel: normalizePaymentChannel(paymentChannel),
+        exclude_from_batch_pay: excludeFromBatch,
         is_active: isActive,
       })
     } catch (error) {
@@ -244,6 +247,16 @@ export default function EditRecurringModal({
               onChange={(e) => setIsActive(e.target.checked)}
             />
             <span>เปิดใช้งานอยู่ (แสดงแจ้งเตือนและคำนวณในงบรายเดือน)</span>
+          </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={excludeFromBatch}
+              disabled={busy}
+              onChange={(e) => setExcludeFromBatch(e.target.checked)}
+            />
+            <span>ยกเว้นจากปุ่ม &quot;จ่ายทั้งหมด&quot; (ไม่ต้องติ๊กอัตโนมัติ)</span>
           </label>
 
           <p className="info-hint">
